@@ -383,6 +383,18 @@ export function createJourneyService(opts: JourneyServiceOptions) {
     }
   }
 
+  /**
+   * Steckbrief zur Schätzung. Bei „nur die Zuggattung“ ohne Foto: Das Bild zum Artikel (z. B. „Regionalbahn“) zeigt
+   * irgendeinen Zug und würde wie das eigene Fahrzeug wirken.
+   */
+  async function profileFor(guess: VehicleGuess | undefined): Promise<WikiProfile | null> {
+    const title = guess?.series?.wiki ?? guess?.product?.wiki;
+    const wiki = title && vehicles ? await vehicles.wiki(title).catch(() => null) : null;
+    if (!wiki || guess?.accuracy !== 'product') return wiki;
+    const { image: _image, ...text } = wiki;
+    return text;
+  }
+
   /** Fahrzeug + Steckbrief eines Abschnitts (eigene Angabe → Wagenreihung mit eingereichter Quelle → „typisch“) */
   async function legVehicle(r: TripRecord, k: unknown): Promise<{ view: VehicleView; wiki: WikiProfile | null }> {
     if (!vehicles) throw new JourneyError('not-found');
@@ -393,8 +405,7 @@ export function createJourneyService(opts: JourneyServiceOptions) {
       const typicalGuess = guessVehicle(leg, undefined, typical);
       const series = seriesInfo(obs.number?.seriesId ?? obs.seriesId);
       const guess: VehicleGuess | undefined = series ? { accuracy: 'exact', series } : typicalGuess;
-      const title = guess?.series?.wiki ?? guess?.product?.wiki;
-      const wiki = title ? await vehicles.wiki(title).catch(() => null) : null;
+      const wiki = await profileFor(guess);
       const view = vehicleView(index, guess, wiki);
       view.observed = { number: obs.number?.display, tz: obs.number?.tz, source: obs.source, at: obs.at };
       if (vehicleOpts?.identifyPhoto) view.canIdentify = true;
@@ -411,8 +422,7 @@ export function createJourneyService(opts: JourneyServiceOptions) {
     const q = vehicleOpts?.fetchSequence ? sequenceQuery(leg) : null;
     if (q) groups = await vehicles.coachSequence(q).catch(() => undefined);
     const guess = guessVehicle(leg, groups, typical);
-    const title = guess?.series?.wiki ?? guess?.product?.wiki;
-    const wiki = title ? await vehicles.wiki(title).catch(() => null) : null;
+    const wiki = await profileFor(guess);
     const view = vehicleView(index, guess, wiki);
     if (vehicleOpts?.identifyPhoto) view.canIdentify = true;
     return { view, wiki };
