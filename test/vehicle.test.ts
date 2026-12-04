@@ -445,3 +445,49 @@ test('Main-Neckar-Ried (RE 60/RB 68/RE 70): Baureihe 446 mit eigenem Foto, RE 54
   await lookup.wiki('Bombardier Twindexx Vario');
   assert.deepEqual(asked, ['File:446 025 auf der Riedbahn.jpg', 'File:J36 201 Bf Nürnberg Hbf, 445 083.jpg'], 'getrennt gecacht');
 });
+
+test('Sachsen-Anhalt (Halle/Merseburg): echte Transitous-Namen → Fahrzeug mit Foto in Betreiberfarben', async () => {
+  const { TYPICAL_ST, TYPICAL_RMV, typicalTablesFrom } = await import('../src/core/typical.ts');
+  const t = typicalTable([...TYPICAL_RMV, ...TYPICAL_ST]);
+  const v = (line: string, operator: string, mode: Leg['mode'] = 'regional') => t({ line, operator, mode });
+  const s3 = v('S3', 'DB Regio AG Südost', 'suburban');
+  assert.equal(s3?.name, 'Talent 2');
+  assert.equal(s3?.image, 'DB BR 1442 Talent 2 on S3 line, Halle(Salle) Hbf.jpg');
+  assert.equal(s3?.source, 'wikipedia-st-linien');
+  const s11 = v('S11', 'DB Regio AG Südost', 'suburban');
+  assert.match(s11?.name ?? '', /Coradia A TER/);
+  assert.match(s11?.image ?? '', /641-011/);
+  const re16 = v('RE16', 'Abellio Rail Mitteldeutschland GmbH');
+  assert.equal(re16?.name, 'Talent 2');
+  assert.equal(re16?.image, 'Abellio 9442 104.jpg');
+  assert.match(v('RB25', 'Abellio Rail Mitteldeutschland GmbH')?.name ?? '', /Talent 2 oder .*Talent 3/);
+  // S5 je nach Betreiber
+  assert.equal(v('S5', 'DB Regio AG Südost', 'suburban')?.name, 'Talent 2');
+  const s5l = v('S5X', 'Die Länderbahn GmbH', 'suburban');
+  assert.match(s5l?.name ?? '', /Mireo/);
+  assert.equal(s5l?.source, 'wikipedia-sbahn-mitteldeutschland');
+  assert.match(s5l?.image ?? '', /1463 507/);
+  // gleiche Liniennummer in beiden Tabellen bleibt getrennt (Betreiber)
+  assert.match(v('RE4', 'DB Regio AG Südost')?.name ?? '', /LINT/);
+  assert.equal(v('RB68', 'DB Regio AG Mitte Region Hessen')?.id, '446');
+  assert.ok(vehicleSources({ guess: { accuracy: 'typical', series: s3 } }).some((s) => s.id === 'wikipedia-st-linien'));
+  assert.equal(typicalTablesFrom('rmv,sachsen-anhalt').length, TYPICAL_RMV.length + TYPICAL_ST.length);
+});
+
+test('Thüringen (Erfurt): echte Transitous-Namen → Fahrzeug mit Foto in Betreiberfarben', async () => {
+  const { TYPICAL_TH, TYPICAL_ST, TYPICAL_RMV, typicalTablesFrom } = await import('../src/core/typical.ts');
+  const t = typicalTable([...TYPICAL_RMV, ...TYPICAL_ST, ...TYPICAL_TH]);
+  const v = (line: string, operator: string) => t({ line, operator, mode: 'regional' });
+  assert.equal(v('RE1', 'DB Regio AG Südost')?.name, 'RegioSwinger');
+  assert.equal(v('RE56', 'DB Regio AG Südost')?.wiki, 'Siemens Desiro Classic');
+  const eb = v('RB21', 'Erfurter Bahn');
+  assert.equal(eb?.image, 'Erfurt Hbf EB VT 009 1.jpg');
+  assert.equal(eb?.source, 'wikipedia-th-linien');
+  assert.match(v('RB46', 'Süd-Thüringen-Bahn')?.image ?? '', /Süd-Thüringen-Bahn/);
+  assert.match(v('RE50', 'Süd-Thüringen-Bahn Express')?.image ?? '', /Süd-Thüringen-Bahn/);
+  assert.equal(v('RB59', 'Abellio Rail Mitteldeutschland GmbH')?.image, 'Abellio 9442 104.jpg');
+  // RE 55 Thüringen (Desiro) und RE 55 Rhein-Main/Bayern (Twindexx) bleiben über den Betreiber getrennt
+  assert.equal(v('RE55', 'DB Regio AG Südost')?.wiki, 'Siemens Desiro Classic');
+  assert.equal(v('RE55', 'DB Regio AG Bayern')?.wiki, 'Bombardier Twindexx Vario');
+  assert.equal(typicalTablesFrom('thueringen').length, TYPICAL_TH.length);
+});

@@ -1,4 +1,4 @@
-// ERZEUGT von scripts/typical-vehicles.mjs (npm run typical:rmv) – nicht von Hand ändern, Skript erneut ausführen.
+// ERZEUGT von scripts/typical-vehicles.mjs (npm run typical) – nicht von Hand ändern, Skript erneut ausführen.
 // Quelle: Wikipedia „Liste der Eisenbahnlinien im Rhein-Main-Verkehrsverbund“, Revision 272353490 (2026-11-21T16:30:27Z), Lizenz CC BY-SA 4.0.
 
 import type { TypicalLine } from './typical.ts';

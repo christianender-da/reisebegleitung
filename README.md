@@ -206,11 +206,13 @@ Einbinden:
   `SOURCES`/`vehicleSources`; Server: `createVehicleLookup({ userAgent, cache, fetchSequence? })` mit `wiki()`, `image()`
   (Durchreiche nur für Commons-Vorschaubilder von `upload.wikimedia.org` bzw. `thumb.wikimedia.org`) und `coachSequence()`.
 
-**Typisches Fahrzeug je Linie (ab 0.10.0-beta.1):** eingebaute Tabelle für den Rhein-Main-Verkehrsverbund (`TYPICAL_RMV`,
-68 RE/RB/S-Linien) aus der Wikipedia-Liste der RMV-Linien (Spalte „Fahrzeuge im Regelbetrieb“, CC BY-SA 4.0 – Nachweis
+**Typisches Fahrzeug je Linie (ab 0.10.0-beta.1):** eingebaute Tabellen für den Rhein-Main-Verkehrsverbund (`TYPICAL_RMV`,
+68 RE/RB/S-Linien) und Sachsen-Anhalt (`TYPICAL_ST`, ab 0.11.0-beta.1: 49 Linien inkl. Halle/Merseburg und S-Bahn
+Mitteldeutschland, Fotos in Betreiberfarben, Länderbahn-Mireo auf S5/S5X) und Thüringen (`TYPICAL_TH`, 53 Linien inkl. Erfurt) aus
+den Wikipedia-Linienlisten (Spalte „Fahrzeuge im Regelbetrieb“, CC BY-SA 4.0 – Nachweis
 erscheint am Fahrzeug). Einschalten: `createJourneyService({ vehicle: { typical: TYPICAL_RMV } })`, in der eigenständigen
-App per Variable `TYPICAL_TABLES="rmv"`. Aktualisieren: `npm run typical:rmv` (liest die Liste über die Wikipedia-API und
-schreibt `src/core/typical-rmv.generated.ts`; kein Abruf zur Laufzeit). Eigene Listen: `typicalFromLines(lines, sourceId)`.
+App per Variable `TYPICAL_TABLES="rmv,sachsen-anhalt,thueringen"`. Aktualisieren: `npm run typical` (liest die Liste über die Wikipedia-API und
+schreibt `src/core/typical-rmv.generated.ts`; kein Abruf zur Laufzeit). Eigene Listen: `typicalFromLines(lines, sourceId)`; genauere Baureihe/Foto je Linie oder Betreiber: `TypicalDetail`.
 
 **Eigene Angabe (ab 0.9.0-beta.1):** Wer bearbeiten darf, tippt in „Fahrzeug & Position“ die Fahrzeugnummer ein
 („423 412“, 12-stellige UIC-Nummer mit Prüfziffer, ICE „Tz 9004“) – dann heißt es „laut deiner Angabe“, auch auf
