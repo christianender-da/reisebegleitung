@@ -3,8 +3,26 @@
  * große Schrift, lädt sich selbst neu. Die einbettende App liefert sie mit
  * `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'` aus (nur Inline-CSS, kein Skript).
  */
-import { arrDelay, arrTime, boardingState, depDelay, depTime, journeyEnds, lineName, progress, TRANSITOUS_SOURCES, transfers, type Journey, type Mode, type Stopover } from '../core/index.ts';
+import {
+  arrDelay,
+  arrTime,
+  boardingState,
+  depDelay,
+  depTime,
+  estimatePosition,
+  journeyEnds,
+  lineName,
+  progress,
+  TRANSITOUS_SOURCES,
+  transfers,
+  type Journey,
+  type Leg,
+  type Mode,
+  type Stopover,
+  type VehicleGuess,
+} from '../core/index.ts';
 import { i18n, trackText, type I18n, type Lang } from '../ui/i18n.ts';
+import { positionText, vehicleName } from '../ui/vehicleText.ts';
 import type { SharedResult } from './service.ts';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -43,8 +61,32 @@ function statusText(i: I18n, j: Journey, b: Parameters<typeof progress>[2], now:
   return { text: i.t('arrived', { time: i.time(ph.arrivedAt) }), sub: '' };
 }
 
-/** opts.fullUrl: Adresse der ausführlichen Ansicht (z. B. /r/<token>) – wird als Link „Ausführliche Ansicht“ angezeigt */
-export function renderSharedLite(result: SharedResult, lang: Lang = 'de', opts: { refreshSeconds?: number; now?: number; fullUrl?: string } = {}): string {
+/** Nerd-Modus in der einfachen Ansicht: nur Text (kein Bild, keine Karte), keine Abrufe */
+export interface LiteNerd {
+  on: boolean;
+  /** Link zum Umschalten (z. B. „?nerd=1“ bzw. „?“) – ohne: kein Schalter */
+  toggleUrl?: string;
+  /** Fahrzeug ohne Abruf, z. B. `service.vehicleGuess` */
+  guess?: ((leg: Leg) => VehicleGuess | undefined) | null;
+}
+
+function nerdLines(i: I18n, l: Leg, nerd: LiteNerd | undefined, now: number): string {
+  if (!nerd?.on) return '';
+  const g = nerd.guess?.(l);
+  const acc = g ? ` (${esc(i.t(g.accuracy === 'exact' ? 'acc_exact' : g.accuracy === 'typical' ? 'acc_typical' : 'acc_product'))})` : '';
+  const pos = positionText(i, estimatePosition(l, now));
+  const parts = [
+    g ? `${esc(i.t('vehicleLabel'))}: ${esc(vehicleName(i, g))}${acc}` : '',
+    pos ? `${esc(i.t('positionLabel'))}: ${esc(pos)} (${esc(i.t('estimated'))})` : '',
+  ].filter(Boolean);
+  return parts.length ? `<p class="nerd">${parts.join('<br>')}</p>` : '';
+}
+
+/**
+ * opts.fullUrl: Adresse der ausführlichen Ansicht (z. B. /r/<token>) – wird als Link „Ausführliche Ansicht“ angezeigt
+ * opts.nerd: Nerd-Modus (Fahrzeug + geschätzte Position als Text)
+ */
+export function renderSharedLite(result: SharedResult, lang: Lang = 'de', opts: { refreshSeconds?: number; now?: number; fullUrl?: string; nerd?: LiteNerd } = {}): string {
   const i = i18n(lang);
   const now = opts.now ?? Date.now();
   const refresh = opts.refreshSeconds ?? 120;
@@ -70,7 +112,7 @@ export function renderSharedLite(result: SharedResult, lang: Lang = 'de', opts: 
       }
       const onBoard = boardingState(j, trip.boarding, now).onBoard === k;
       rows.push(
-        `<div class="leg"><p class="line"><b>${esc(lineName(l.line, l.mode, i.lang))}</b>${l.headsign ? ` → ${esc(l.headsign)}` : ''}${l.cancelled ? ` <b>(${esc(i.t('cancelled'))})</b>` : ''}${onBoard ? ` <span class="tag">${esc(i.t('onBoardBadge'))}</span>` : ''}</p><table>${stopLine(i, l.from, 'dep', l.mode)}${stopLine(i, l.to, 'arr', l.mode)}</table></div>`,
+        `<div class="leg"><p class="line"><b>${esc(lineName(l.line, l.mode, i.lang))}</b>${l.headsign ? ` → ${esc(l.headsign)}` : ''}${l.cancelled ? ` <b>(${esc(i.t('cancelled'))})</b>` : ''}${onBoard ? ` <span class="tag">${esc(i.t('onBoardBadge'))}</span>` : ''}</p><table>${stopLine(i, l.from, 'dep', l.mode)}${stopLine(i, l.to, 'arr', l.mode)}</table>${nerdLines(i, l, opts.nerd, now)}</div>`,
       );
     });
     const arr = p.plannedArrival ? i.time(p.plannedArrival) : '–';
@@ -111,6 +153,7 @@ td.p{white-space:nowrap;text-align:right}
 .chg{font-size:20px;padding-left:8px}
 .warn{border:2px solid #000;padding:6px;font-weight:bold}
 .tag{border:2px solid #000;padding:0 6px;font-size:18px}
+.nerd{font-size:20px;border-left:4px solid #000;padding-left:8px;margin-top:6px}
 .beta{font-size:16px;border-top:1px solid #000;margin-top:16px;padding-top:6px}
 </style>
 </head>
@@ -118,6 +161,7 @@ td.p{white-space:nowrap;text-align:right}
 <h1>${esc(title)}</h1>
 ${body}
 ${opts.fullUrl ? `<p class="small"><a href="${esc(opts.fullUrl)}">${esc(i.t('fullLink'))}</a></p>` : ''}
+${result.status === 'ok' && opts.nerd?.toggleUrl ? `<p class="small"><a href="${esc(opts.nerd.toggleUrl)}">${esc(i.t(opts.nerd.on ? 'nerdOff' : 'nerdOn'))}</a></p>` : ''}
 <p class="beta">${esc(i.t('beta'))} – ${esc(i.t('disclaimer'))} ${esc(i.t('sources'))}: ${esc(TRANSITOUS_SOURCES)}</p>
 </body>
 </html>`;

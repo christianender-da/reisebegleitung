@@ -1,5 +1,5 @@
 /** Client für die HTTP-Schnittstelle (server/handler.ts), eingehängt unter `base` */
-import type { Journey, StopHit, Ticket } from '../core/index.ts';
+import type { Journey, StopHit, Ticket, VehicleView } from '../core/index.ts';
 import type { ShareInfo, TripView } from '../server/service.ts';
 
 export class JourneyApiError extends Error {
@@ -45,6 +45,10 @@ export interface JourneyApi {
   subscribe(subscription: unknown, lang: string): Promise<void>;
   unsubscribe(endpoint: string): Promise<void>;
   testPush(lang: string): Promise<{ sent: number }>;
+  /** Nerd-Modus: Fahrzeug eines Abschnitts (optional, damit eigene Umsetzungen nicht brechen) */
+  vehicle?(id: string, leg: number): Promise<VehicleView>;
+  /** Adresse des Fotos dazu */
+  vehicleImageUrl?(id: string, leg: number): string;
   stops(q: string): Promise<{ hits: StopHit[]; error?: string }>;
   plan(p: PlanParams): Promise<{ planId: string; journeys: Journey[] }>;
 }
@@ -104,6 +108,8 @@ export function createJourneyApi(base: string, opts: ApiOptions = {}): JourneyAp
       await call('/push/unsubscribe', { body: { endpoint } });
     },
     testPush: (lang) => call('/push/test', { body: { lang } }),
+    vehicle: (id, leg) => call(`/trips/${encodeURIComponent(id)}/legs/${leg}/vehicle`),
+    vehicleImageUrl: (id, leg) => `${root}/trips/${encodeURIComponent(id)}/legs/${leg}/vehicle/image`,
     stops: (q) => call(`/stops?q=${encodeURIComponent(q)}`),
     plan: (p) =>
       call(

@@ -44,7 +44,18 @@ import {
   type Ticket,
   type Transfer,
   type TransitousClient,
+  demoSeries,
+  guessVehicle,
+  typicalTable,
+  vehicleView,
+  type TypicalRow,
+  type TypicalTable,
+  type VehicleGroup,
+  type VehicleGuess,
+  type VehicleView,
+  type WikiProfile,
 } from '../core/index.ts';
+import { createVehicleLookup, type SequenceQuery } from './vehicle.ts';
 import type { CacheLike, StoredAlternatives, TripRecord, TripStore } from './store.ts';
 import { parseVapidJwk, sendPush, validSubscription, vapidPublicKey, type VapidConfig } from './webpush.ts';
 import { carryIrisTracks, createIris, type Iris } from './iris.ts';
@@ -71,6 +82,14 @@ export interface JourneyServiceOptions {
   irisBase?: string;
   /** für Tests: IRIS ersetzen */
   iris?: Iris;
+  /**
+   * Nerd-Modus (Fahrzeug, Steckbrief aus Wikipedia, Foto mit Nachweis): Standard an, `false` = aus.
+   * `typical`: Tabelle „Linie/Betreiber → typische Baureihe“ (regionales Wissen der einbindenden App);
+   * `fetchSequence`: berechtigte Quelle für die Wagenreihung (ohne: nur „typisch“ bzw. Gattung).
+   */
+  /** für Tests: Abrufe für den Nerd-Modus (Wikipedia/Wikidata/Commons) ersetzen */
+  fetch?: typeof fetch;
+  vehicle?: false | { typical?: TypicalRow[] | TypicalTable; fetchSequence?: (q: SequenceQuery) => Promise<unknown | null> };
 }
 
 export interface TripView {
@@ -272,6 +291,66 @@ export function createJourneyService(opts: JourneyServiceOptions) {
         if (res === 'gone') await store.removePush(s.endpoint);
       }),
     );
+  }
+
+  // ---------- Nerd-Modus ----------
+  const vehicleOpts = opts.vehicle === false ? null : (opts.vehicle ?? {});
+  const vehicles = vehicleOpts ? createVehicleLookup({ userAgent: opts.userAgent, cache, fetchSequence: vehicleOpts.fetchSequence, fetch: opts.fetch }) : null;
+  const typical: TypicalTable | undefined =
+    typeof vehicleOpts?.typical === 'function' ? vehicleOpts.typical : vehicleOpts?.typical ? typicalTable(vehicleOpts.typical) : undefined;
+
+  /** Wagenreihungs-Anfrage aus einem Abschnitt (nur mit IRIS-Bahnhof und Zugnummer) */
+  function sequenceQuery(leg: Leg): SequenceQuery | null {
+    const category = (leg.line ?? '').trim().match(/^([A-Z]{1,5})\b/i)?.[1];
+    const eva = leg.from.irisRef?.eva;
+    const departure = leg.from.plannedDeparture;
+    if (!category || !leg.number || !eva || !departure) return null;
+    return { category, number: leg.number, eva, departure };
+  }
+
+  function rideLeg(r: TripRecord, k: unknown): Leg {
+    const n = typeof k === 'number' ? k : Number(k);
+    const leg = Number.isInteger(n) ? r.journey.legs[n] : undefined;
+    if (!leg || leg.kind !== 'ride') throw new JourneyError('not-found');
+    return leg;
+  }
+
+  /** Fahrzeug + Steckbrief eines Abschnitts (Wagenreihung nur mit eingereichter Quelle; Fehler → „typisch“) */
+  async function legVehicle(r: TripRecord, k: unknown): Promise<{ view: VehicleView; wiki: WikiProfile | null }> {
+    if (!vehicles) throw new JourneyError('not-found');
+    const leg = rideLeg(r, k);
+    const index = r.journey.legs.indexOf(leg);
+    if (isDemoJourney(r.journey)) {
+      // Testfahrt: nichts abfragen
+      const series = demoSeries(leg.line);
+      const view = vehicleView(index, series ? { accuracy: 'typical', series } : undefined, null);
+      if (series?.wiki) view.wiki = { title: series.wiki, lang: 'de', extract: '', url: `https://de.wikipedia.org/wiki/${encodeURIComponent(series.wiki.replace(/ /g, '_'))}` };
+      return { view: { ...view, sources: [], demo: true }, wiki: null };
+    }
+    let groups: VehicleGroup[] | undefined;
+    const q = vehicleOpts?.fetchSequence ? sequenceQuery(leg) : null;
+    if (q) groups = await vehicles.coachSequence(q).catch(() => undefined);
+    const guess = guessVehicle(leg, groups, typical);
+    const title = guess?.series?.wiki ?? guess?.product?.wiki;
+    const wiki = title ? await vehicles.wiki(title).catch(() => null) : null;
+    return { view: vehicleView(index, guess, wiki), wiki };
+  }
+
+  async function legVehicleImage(r: TripRecord, k: unknown): Promise<Response> {
+    if (!vehicles) return new Response('not found', { status: 404 });
+    const { wiki } = await legVehicle(r, k);
+    if (!wiki?.image) return new Response('not found', { status: 404 });
+    return vehicles.image(wiki.image.src);
+  }
+
+  /** Datensatz eines gültigen Teilen-Links (ohne Live-Abgleich) */
+  async function sharedRecord(token: string): Promise<TripRecord | null> {
+    if (!/^[\w-]{20,64}$/.test(token)) return null;
+    const share = await store.getShare(await sha256(token));
+    if (!share) return null;
+    const r = await store.get(share.scope, share.tripId);
+    if (!r || Date.now() > Date.parse(shareExpiry(r.arriveAt))) return null;
+    return r;
   }
 
   async function cachedTrip(tripId: string): Promise<Leg[] | null> {
@@ -525,6 +604,36 @@ export function createJourneyService(opts: JourneyServiceOptions) {
       if (!r || Date.now() > Date.parse(shareExpiry(r.arriveAt))) return null;
       return getAvatar(share.scope);
     },
+
+    /** Nerd-Modus: Fahrzeug eines Abschnitts (k = Index in journey.legs) */
+    async vehicle(scope: string, id: string, k: unknown): Promise<VehicleView> {
+      const r = await store.get(scope, id);
+      if (!r) throw new JourneyError('not-found');
+      return (await legVehicle(r, k)).view;
+    },
+
+    /** Nerd-Modus: Foto zum Fahrzeug (Durchreiche von Wikimedia, lange gecacht); 404 ohne Foto */
+    async vehicleImage(scope: string, id: string, k: unknown): Promise<Response> {
+      const r = await store.get(scope, id);
+      if (!r) return new Response('not found', { status: 404 });
+      return legVehicleImage(r, k);
+    },
+
+    /** dasselbe für Teilen-Links; null = Link ungültig/abgelaufen */
+    async sharedVehicle(token: string, k: unknown): Promise<VehicleView | null> {
+      const r = await sharedRecord(token);
+      return r ? (await legVehicle(r, k)).view : null;
+    },
+
+    async sharedVehicleImage(token: string, k: unknown): Promise<Response | null> {
+      const r = await sharedRecord(token);
+      return r ? legVehicleImage(r, k) : null;
+    },
+
+    /** Fahrzeug ohne Abruf (Tabelle „typisch“ bzw. Gattung) – z. B. für die einfache Ansicht; null = Nerd-Modus aus */
+    vehicleGuess: (vehicles ? (leg: Leg): VehicleGuess | undefined => (isDemoJourney({ legs: [leg] }) ? (demoSeries(leg.line) ? { accuracy: 'typical', series: demoSeries(leg.line) } : undefined) : guessVehicle(leg, undefined, typical)) : null) as
+      | ((leg: Leg) => VehicleGuess | undefined)
+      | null,
 
     /** Version des Fotos (null = keins) */
     avatarVersion,

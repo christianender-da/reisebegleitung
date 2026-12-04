@@ -22,6 +22,8 @@
  *   GET    /avatar?v=…     Foto (für alle, die die Reisen sehen; 404 = keins)
  *   PUT    /avatar  { image: data:-URL (JPEG/PNG/WebP, ≤ 200 KB) }    (canEdit)  → { avatar: version }
  *   DELETE /avatar                                                      (canEdit)
+ *   GET    /trips/<id>/legs/<k>/vehicle        Nerd-Modus: Fahrzeug, Steckbrief, Quellen (für alle, die die Reisen sehen)
+ *   GET    /trips/<id>/legs/<k>/vehicle/image  Foto dazu (Durchreiche, 404 = keins)
  *   GET    /stops?q=                                                     (canEdit)
  *   GET    /plan?from&to&time&arriveBy=1&ticket&dticket=1                (canEdit)
  */
@@ -50,6 +52,16 @@ function image(a: Avatar | null, maxAge: number): Response {
   });
 }
 
+/** Abschnitts-Index aus dem Pfad (nur Ziffern) */
+const legIndex = (s: string | undefined) => (s && /^\d{1,3}$/.test(s) ? Number(s) : -1);
+
+/** Foto-Antwort für Browser: privat cachen (gehört zu einer Reise), Fehler ohne Cache */
+function withPrivateCache(res: Response): Response {
+  const out = new Response(res.body, res);
+  out.headers.set('Cache-Control', res.ok ? 'private, max-age=86400' : 'no-store');
+  return out;
+}
+
 const status = (code: string) =>
   code === 'bad-request' || code === 'plan-expired' ? 400 : code === 'not-found' ? 404 : code === 'push-off' || code === 'too-many' || code === 'not-now' ? 409 : code === 'expired' ? 410 : 502;
 
@@ -67,6 +79,10 @@ export async function handleJourneyRequest(service: JourneyService, request: Req
       return json({ trips, dticket: ctx.canEdit ? await service.dticketDefault(ctx.scope) : undefined, avatar: await service.avatarVersion(ctx.scope) });
     }
     if (parts[0] === 'avatar' && parts.length === 1 && method === 'GET') return image(await service.avatar(ctx.scope), 31_536_000);
+    if (parts[0] === 'trips' && parts[2] === 'legs' && parts[4] === 'vehicle' && method === 'GET') {
+      if (parts.length === 5) return json(await service.vehicle(ctx.scope, decodeURIComponent(parts[1]), legIndex(parts[3])));
+      if (parts.length === 6 && parts[5] === 'image') return withPrivateCache(await service.vehicleImage(ctx.scope, decodeURIComponent(parts[1]), legIndex(parts[3])));
+    }
     if (!ctx.canEdit) return json({ error: 'forbidden' }, 403);
     let body: Record<string, unknown> = {};
     if (method === 'POST' || method === 'PUT') {
@@ -167,6 +183,29 @@ export async function handleSharedAvatar(service: JourneyService, token: string)
     return image(await service.sharedAvatar(token), 86_400);
   } catch (e) {
     console.warn('reisebegleitung shared avatar', String(e));
+    return json({ error: 'unavailable' }, 502);
+  }
+}
+
+/** Nerd-Modus auf Teilen-Links (z. B. unter /r/<token>/vehicle/<k> einhängen): 200 VehicleView · 404 */
+export async function handleSharedVehicle(service: JourneyService, token: string, leg: string): Promise<Response> {
+  try {
+    const v = await service.sharedVehicle(token, legIndex(leg));
+    return v ? json(v) : json({ error: 'not-found' }, 404);
+  } catch (e) {
+    const code = errorCode(e);
+    if (code === 'unavailable') console.warn('reisebegleitung shared vehicle', String(e));
+    return json({ error: code }, status(code));
+  }
+}
+
+/** Foto dazu (z. B. unter /r/<token>/vehicle/<k>/image); 404 ohne Foto oder nach Ablauf */
+export async function handleSharedVehicleImage(service: JourneyService, token: string, leg: string): Promise<Response> {
+  try {
+    const res = await service.sharedVehicleImage(token, legIndex(leg));
+    return res ? withPrivateCache(res) : json({ error: 'not-found' }, 404);
+  } catch (e) {
+    console.warn('reisebegleitung shared vehicle image', String(e));
     return json({ error: 'unavailable' }, 502);
   }
 }

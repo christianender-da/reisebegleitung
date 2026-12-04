@@ -14,6 +14,7 @@ import {
   type Coverage,
   depDelay,
   depTime,
+  estimatePosition,
   journeyEnds,
   changeWindow,
   lineName,
@@ -27,16 +28,33 @@ import {
   type StopHit,
   type Stopover,
   type Ticket,
+  SOURCES,
+  type SourceRef,
+  type VehicleView,
 } from '../core/index.ts';
 import type { ShareInfo, SharedTripView, TripView } from '../server/service.ts';
 import { JourneyApiError, type JourneyApi } from './api.ts';
 import { prepareAvatar } from './avatar.ts';
 import { MissedIcon, VehicleIcon, WalkerIcon, walkPace } from './icons.tsx';
 import { i18n, trackText, type I18n, type Key, type Lang } from './i18n.ts';
+import { positionText } from './vehicleText.ts';
 
 /** avatar: Adresse des Fotos (falls vorhanden) */
 /** compact: reduzierte Ansicht (ohne Zugnummern und Zwischenhalte) – nur in der geteilten Ansicht umschaltbar */
-const Ctx = createContext<{ api: JourneyApi; i: I18n; shareUrl: (token: string) => string; avatar?: string; compact?: boolean }>(null as never);
+/** nerd: Nerd-Modus an; vehicle: Abruf von Fahrzeug und Foto (fehlt = Nerd-Modus nicht verfügbar) */
+interface VehicleSource {
+  load(tripId: string, leg: number): Promise<VehicleView>;
+  image(tripId: string, leg: number): string;
+}
+const Ctx = createContext<{
+  api: JourneyApi;
+  i: I18n;
+  shareUrl: (token: string) => string;
+  avatar?: string;
+  compact?: boolean;
+  nerd?: boolean;
+  vehicle?: VehicleSource;
+}>(null as never);
 /** Reise in der Oberfläche: eigene (mit Ticket) oder geteilte (ohne Ticketangaben) */
 type AnyTrip = Omit<TripView, 'ticket' | 'dticket'> & { ticket?: Ticket; dticket?: boolean };
 const defaultShareUrl = (token: string) => `${location.origin}/r/${token}`;
@@ -263,10 +281,10 @@ function TripCard({ trip, canEdit, onChanged, onReplan }: { trip: AnyTrip; canEd
         <BoardingPrompt trip={trip} prompt={bs.prompt} onChanged={onChanged} onReplan={onReplan} />
       )}
       {compact ? (
-        <Whereabouts j={j} now={now} boarding={boarding} />
+        <Whereabouts j={j} now={now} boarding={boarding} tripId={trip.id} />
       ) : (
         <>
-          <Whereabouts j={j} now={now} boarding={boarding} detailed />
+          <Whereabouts j={j} now={now} boarding={boarding} detailed tripId={trip.id} />
         </>
       )}
       {trip.stale && trip.refreshedAt && <p class="rb-muted rb-small">{i.t('stale', { time: i.time(trip.refreshedAt) })}</p>}
@@ -295,17 +313,27 @@ export interface JourneyViewProps {
   refreshMs?: number;
   /** Adresse eines Teilen-Links aus dem Token (Standard: <origin>/r/<token>) */
   shareUrl?: (token: string) => string;
+  /** weitere Quellen der einbindenden App für „Quellen & Lizenzen“ */
+  extraSources?: SourceRef[];
 }
 
 /** Hauptansicht: alle Reisen mit Live-Stand + (für Berechtigte) „Reise anlegen“ */
-export function JourneyView({ api, canEdit, lang = 'de', refreshMs = 60_000, shareUrl = defaultShareUrl }: JourneyViewProps) {
+export function JourneyView({ api, canEdit, lang = 'de', refreshMs = 60_000, shareUrl = defaultShareUrl, extraSources }: JourneyViewProps) {
   const i = useMemo(() => i18n(lang), [lang]);
   const [data, setData] = useState<{ trips: TripView[]; dticket?: boolean; avatar?: string | null } | null>(null);
   const [failed, setFailed] = useState(false);
   /** false = Liste; sonst „Reise anlegen“, ggf. mit Start/Ziel vorbelegt */
   const [creating, setCreating] = useState<false | { from?: StopHit; to?: StopHit }>(false);
   const avatarVersion = data?.avatar ?? null;
-  const ctx = useMemo(() => ({ api, i, shareUrl, avatar: avatarVersion ? api.avatarUrl(avatarVersion) : undefined }), [api, i, shareUrl, avatarVersion]);
+  const [nerd, setNerd] = useNerd();
+  const vehicle = useMemo<VehicleSource | undefined>(
+    () => (api.vehicle && api.vehicleImageUrl ? { load: (id, leg) => api.vehicle!(id, leg), image: (id, leg) => api.vehicleImageUrl!(id, leg) } : undefined),
+    [api],
+  );
+  const ctx = useMemo(
+    () => ({ api, i, shareUrl, avatar: avatarVersion ? api.avatarUrl(avatarVersion) : undefined, nerd: nerd && !!vehicle, vehicle }),
+    [api, i, shareUrl, avatarVersion, nerd, vehicle],
+  );
   useTick(30_000);
 
   const load = useCallback(() => {
@@ -358,10 +386,12 @@ export function JourneyView({ api, canEdit, lang = 'de', refreshMs = 60_000, sha
                 </button>
               )}
               <span class="rb-spacer" />
+              {vehicle && <NerdToggle on={nerd} onChange={setNerd} />}
               <a class="rb-muted rb-small" href={TRANSITOUS_SOURCES} target="_blank" rel="noopener noreferrer">
                 {i.t('sources')}
               </a>
             </div>
+            <Credits extra={extraSources} />
             {canEdit && <PushToggle />}
             {canEdit && data && <PhotoSetting hasPhoto={!!avatarVersion} onChanged={load} />}
             <Disclaimer />
@@ -577,9 +607,9 @@ function altTitle(i: I18n, a: NonNullable<AnyTrip['alternatives']>) {
  * Reduzierte Ansicht (geteilte Reise): „Wo ist die Person gerade?“ – Start, Umstiegshalte und Ziel als Strecke,
  * die aktuelle Fahrt mit fahrendem Fahrzeug und eigenem Fortschritt, beim Umsteigen die Person mit Rollkoffer am Halt.
  */
-function Whereabouts({ j, now, boarding, detailed = false }: { j: Journey; now: number; boarding: Boarding; detailed?: boolean }) {
+function Whereabouts({ j, now, boarding, detailed = false, tripId }: { j: Journey; now: number; boarding: Boarding; detailed?: boolean; tripId: string }) {
   const i = useI();
-  const { avatar } = useContext(Ctx);
+  const { avatar, nerd, vehicle } = useContext(Ctx);
   const bs = boardingState(j, boarding, now);
   const p = progress(j, now, boarding);
   const ph = p.phase;
@@ -665,6 +695,7 @@ function Whereabouts({ j, now, boarding, detailed = false }: { j: Journey; now: 
             )}
           </>
         )}
+        {nerd && vehicle && <VehicleDetails tripId={tripId} leg={l} k={k} now={now} source={vehicle} />}
         {riding && ph.kind === 'riding' && (
           <span class="rb-where-progress">
             <span class="rb-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction * 100)}>
@@ -1297,12 +1328,19 @@ export interface SharedViewProps {
   /** Adresse der einfachen Ansicht ohne JavaScript (optional) */
   liteUrl?: string;
   refreshMs?: number;
+  /**
+   * Nerd-Modus: Basisadresse für Fahrzeugdaten (handleSharedVehicle), `<base>/<k>` bzw. `<base>/<k>/image`;
+   * Standard: dataUrl mit /vehicle statt /data. `null` = kein Nerd-Modus.
+   */
+  vehicleUrl?: string | null;
+  /** weitere Quellen der einbindenden App für „Quellen & Lizenzen“ */
+  extraSources?: SourceRef[];
 }
 
 const noApi = new Proxy({}, { get: () => () => Promise.reject(new Error('read-only')) }) as JourneyApi;
 
 /** Nur ansehen: Reise mit Live-Stand, ohne Anmeldung und ohne Ticketangaben; „abgelaufen“ nach Ablauf */
-export function SharedView({ dataUrl, avatarUrl, lang = 'de', liteUrl, refreshMs = 60_000 }: SharedViewProps) {
+export function SharedView({ dataUrl, avatarUrl, lang = 'de', liteUrl, refreshMs = 60_000, vehicleUrl, extraSources }: SharedViewProps) {
   const i = useMemo(() => i18n(lang), [lang]);
   const [data, setData] = useState<{ trip: SharedTripView; expiresAt: string; sharedBy: string | null; avatar?: string | null } | null>(null);
   const version = data?.avatar ?? null;
@@ -1322,9 +1360,33 @@ export function SharedView({ dataUrl, avatarUrl, lang = 'de', liteUrl, refreshMs
       /* privat */
     }
   };
+  const [nerd, setNerd] = useNerd();
+  const vBase = vehicleUrl === null ? null : (vehicleUrl ?? dataUrl.replace(/\/data$/, '/vehicle'));
+  const vehicle = useMemo<VehicleSource | undefined>(
+    () =>
+      vBase
+        ? {
+            load: async (_id, leg) => {
+              const res = await fetch(`${vBase}/${leg}`, { credentials: 'omit' });
+              if (!res.ok) throw new Error(String(res.status));
+              return (await res.json()) as VehicleView;
+            },
+            image: (_id, leg) => `${vBase}/${leg}/image`,
+          }
+        : undefined,
+    [vBase],
+  );
   const ctx = useMemo(
-    () => ({ api: noApi, i, shareUrl: defaultShareUrl, compact, avatar: version ? `${avatarUrl ?? dataUrl.replace(/\/data$/, '/avatar')}?v=${encodeURIComponent(version)}` : undefined }),
-    [i, version, avatarUrl, dataUrl, compact],
+    () => ({
+      api: noApi,
+      i,
+      shareUrl: defaultShareUrl,
+      compact,
+      nerd: nerd && !!vehicle,
+      vehicle,
+      avatar: version ? `${avatarUrl ?? dataUrl.replace(/\/data$/, '/avatar')}?v=${encodeURIComponent(version)}` : undefined,
+    }),
+    [i, version, avatarUrl, dataUrl, compact, nerd, vehicle],
   );
   const [state, setState] = useState<'loading' | 'ok' | 'expired' | 'not-found' | 'error'>('loading');
   useTick(30_000);
@@ -1391,12 +1453,208 @@ export function SharedView({ dataUrl, avatarUrl, lang = 'de', liteUrl, refreshMs
         )}
         <div class="rb-row">
           <span class="rb-spacer" />
+          {vehicle && state === 'ok' && <NerdToggle on={nerd} onChange={setNerd} />}
           <a class="rb-muted rb-small" href={TRANSITOUS_SOURCES} target="_blank" rel="noopener noreferrer">
             {i.t('sources')}
           </a>
         </div>
+        <Credits extra={extraSources} />
         <Disclaimer />
       </div>
     </Ctx.Provider>
+  );
+}
+
+// ---------- Nerd-Modus ----------
+
+/** Nerd-Modus an/aus – gemerkt nur in diesem Browser (für alle Reisen und Teilen-Links) */
+function useNerd(): [boolean, (on: boolean) => void] {
+  const [on, setOn] = useState(() => {
+    try {
+      return localStorage.getItem('rb-nerd') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const set = (v: boolean) => {
+    setOn(v);
+    try {
+      localStorage.setItem('rb-nerd', v ? '1' : '0');
+    } catch {
+      /* privat */
+    }
+  };
+  return [on, set];
+}
+
+function NerdToggle({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  const i = useI();
+  return (
+    <button type="button" class={`rb-btn rb-btn-small rb-nerd-toggle ${on ? 'rb-primary' : ''}`} aria-pressed={on} title={i.t('nerdHint')} onClick={() => onChange(!on)}>
+      🤓 {i.t('nerd')}
+    </button>
+  );
+}
+
+const ACC_KEYS: Record<NonNullable<VehicleView['accuracy']>, Key> = { exact: 'acc_exact', typical: 'acc_typical', product: 'acc_product' };
+
+/** Aufklappbar je Fahrt: geschätzte Position sofort, Fahrzeug + Steckbrief erst beim Aufklappen (dann ein Abruf) */
+function VehicleDetails({ tripId, leg, k, now, source }: { tripId: string; leg: Leg; k: number; now: number; source: VehicleSource }) {
+  const i = useI();
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState<VehicleView | null | 'failed'>(null);
+  const pos = positionText(i, estimatePosition(leg, now));
+  useEffect(() => {
+    if (!open || data) return;
+    let alive = true;
+    source
+      .load(tripId, k)
+      .then((v) => alive && setData(v))
+      .catch(() => alive && setData('failed'));
+    return () => {
+      alive = false;
+    };
+  }, [open, data, source, tripId, k]);
+  return (
+    <details class="rb-vehicle rb-small" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary class="rb-muted">🤓 {i.t('vehicleTitle')}</summary>
+      {pos && (
+        <p class="rb-vehicle-pos">
+          {pos} <span class="rb-muted">({i.t('estimated')})</span>
+        </p>
+      )}
+      {open && !data && <p class="rb-muted">{i.t('loading')}</p>}
+      {data === 'failed' && <p class="rb-muted">{i.t('vehicleFailed')}</p>}
+      {data && data !== 'failed' && <VehicleCard v={data} image={data.wiki?.image ? source.image(tripId, k) : undefined} />}
+    </details>
+  );
+}
+
+/** Fahrzeug mit Steckbrief; Foto mit Nachweis direkt darunter; Quellenzeile je tatsächlich genutzter Quelle */
+function VehicleCard({ v, image }: { v: VehicleView; image?: string }) {
+  const i = useI();
+  const w = v.wiki;
+  const credit = w?.image?.credit;
+  return (
+    <div class="rb-vehicle-card">
+      <p class="rb-vehicle-name">
+        <strong>{v.name ?? i.t('vehicleUnknown')}</strong>
+        {v.accuracy && <span class={`rb-vehicle-acc acc-${v.accuracy}`}>{i.t(ACC_KEYS[v.accuracy])}</span>}
+      </p>
+      {v.groups?.some((g) => g.tz) && (
+        <p class="rb-muted">
+          {v.groups
+            .filter((g) => g.tz)
+            .map((g) => [i.t('tz', { tz: g.tz! }), g.destination ? `→ ${g.destination}` : ''].filter(Boolean).join(' '))
+            .join(' · ')}
+        </p>
+      )}
+      {v.demo && <p class="rb-demo">🧪 {i.t('demoVehicle')}</p>}
+      {image && credit && (
+        <figure class="rb-vehicle-photo">
+          <img src={image} alt={w?.title ?? ''} loading="lazy" decoding="async" width={w?.image?.width} height={w?.image?.height} />
+          <figcaption class="rb-muted">
+            {credit.author && (
+              <>
+                {i.t('photoBy', { author: '' })}
+                {credit.authorUrl ? (
+                  <a href={credit.authorUrl} target="_blank" rel="noopener noreferrer">
+                    {credit.author}
+                  </a>
+                ) : (
+                  credit.author
+                )}
+                {' · '}
+              </>
+            )}
+            {credit.licenseUrl ? (
+              <a href={credit.licenseUrl} target="_blank" rel="noopener noreferrer">
+                {credit.license}
+              </a>
+            ) : (
+              credit.license
+            )}
+            {' · '}
+            <a href={credit.fileUrl} target="_blank" rel="noopener noreferrer">
+              Wikimedia Commons
+            </a>
+          </figcaption>
+        </figure>
+      )}
+      {w && (
+        <div class="rb-vehicle-wiki">
+          {w.description && <p class="rb-muted">{w.description}</p>}
+          <p>{v.demo ? i.t('demoWiki', { title: w.title }) : w.extract}</p>
+          <p class="rb-muted">
+            {!v.demo && (
+              <>
+                {i.t('wikiText')},{' '}
+                <a href={WIKI_LICENSE.url} target="_blank" rel="noopener noreferrer">
+                  {WIKI_LICENSE.name}
+                </a>
+                {' · '}
+              </>
+            )}
+            <a href={w.url} target="_blank" rel="noopener noreferrer">
+              {i.t('moreWiki')}
+            </a>
+          </p>
+        </div>
+      )}
+      {v.sources.length > 0 && (
+        <p class="rb-muted rb-vehicle-sources">
+          {i.t('dataFrom')}:{' '}
+          {v.sources.map((src, n) => (
+            <span key={src.id}>
+              {n > 0 && ' · '}
+              <a href={src.url} target="_blank" rel="noopener noreferrer">
+                {src.name}
+              </a>
+            </span>
+          ))}
+        </p>
+      )}
+    </div>
+  );
+}
+
+const WIKI_LICENSE = { name: 'CC BY-SA 4.0', url: 'https://creativecommons.org/licenses/by-sa/4.0/deed.de' };
+
+/**
+ * „Quellen & Lizenzen“: alle externen Projekte mit Link und Bedingungen (Paket + einbindende App).
+ * Die Wagenreihung erscheint nur, wenn die App sie in `extra` mitgibt (das Paket fragt sie nicht selbst ab).
+ */
+export function Credits({ extra, lang }: { extra?: SourceRef[]; lang?: Lang }) {
+  const ctx = useContext(Ctx);
+  const i = ctx?.i ?? i18n(lang ?? 'de');
+  const own = SOURCES.filter((s) => s.id !== 'db-wagenreihung');
+  const list = [...own, ...(extra ?? []).filter((x) => !own.some((s) => s.id === x.id))];
+  return (
+    <details class="rb-credits rb-small">
+      <summary class="rb-muted">{i.t('credits')}</summary>
+      <p class="rb-muted">{i.t('creditsIntro')}</p>
+      <ul>
+        {list.map((s) => (
+          <li key={s.id}>
+            <a href={s.url} target="_blank" rel="noopener noreferrer">
+              {s.name}
+            </a>{' '}
+            – {s.use[i.lang]}
+            {s.terms && (
+              <>
+                {' · '}
+                {s.termsUrl ? (
+                  <a href={s.termsUrl} target="_blank" rel="noopener noreferrer">
+                    {s.terms[i.lang]}
+                  </a>
+                ) : (
+                  s.terms[i.lang]
+                )}
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
