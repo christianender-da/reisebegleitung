@@ -159,11 +159,12 @@ function firstSeries(list: RawVehicle[], table: Record<string, SeriesInfo>): Ser
  * Ohne Wagenreihung: nur die Zuggattung als Produkt (kein bestimmtes Fahrzeug). `typical` kann eine eigene Tabelle
  * „Linie → Baureihe“ ergänzen (z. B. Straßenbahnen einer Stadt – gehört in die einbindende App, nicht hierher).
  */
+// Linien kommen von Transitous oft ohne Leerzeichen („RE2“, „RB68“) – deshalb kein \b nach der Gattung
 export const PRODUCTS: { match: RegExp; name: string; wiki: string }[] = [
-  { match: /^ICE\b/i, name: 'Intercity-Express', wiki: 'Intercity-Express' },
-  { match: /^(IC|EC)\b/i, name: 'Intercity/Eurocity', wiki: 'Intercity (Deutschland)' },
-  { match: /^RE\b/i, name: 'Regional-Express', wiki: 'Regionalexpress' },
-  { match: /^RB\b/i, name: 'Regionalbahn', wiki: 'Regionalbahn' },
+  { match: /^ICE(?![A-Z])/i, name: 'Intercity-Express', wiki: 'Intercity-Express' },
+  { match: /^(IC|EC)(?![A-Z])/i, name: 'Intercity/Eurocity', wiki: 'Intercity (Deutschland)' },
+  { match: /^RE(?![A-Z])/i, name: 'Regional-Express', wiki: 'Regionalexpress' },
+  { match: /^RB(?![A-Z])/i, name: 'Regionalbahn', wiki: 'Regionalbahn' },
   { match: /^S\s?\d/i, name: 'S-Bahn', wiki: 'S-Bahn' },
 ];
 
@@ -444,9 +445,9 @@ export function vehicleView(leg: number, guess: VehicleGuess | undefined, wiki: 
 /** Testfahrt: typische Fahrzeuge der Demo-Linien (Bus/Tram ohne Angabe) */
 export function demoSeries(line: string | undefined): SeriesInfo | undefined {
   const l = line?.trim() ?? '';
-  if (/^RE\b|^RB\b/.test(l)) return SERIES['1440'];
+  if (/^R[EB](?![A-Z])/.test(l)) return SERIES['1440'];
   if (/^S\s?\d/.test(l)) return SERIES['430'];
-  if (/^IC\b/.test(l)) return SERIES['4110'];
+  if (/^IC(?![A-Z])/.test(l)) return SERIES['4110'];
   return undefined;
 }
 

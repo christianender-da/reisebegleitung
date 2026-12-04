@@ -363,3 +363,13 @@ test('Fahrzeugnummer: UIC mit Prüfziffer, Baureihe + Laufnummer, Triebzug', asy
   assert.equal(parseVehicleNumber('9004', 'regional'), null, 'bloße Zahl nur bei Fernzügen als Tz');
   for (const bad of ['', 'abc', '12', 42, null, 'x'.repeat(80)]) assert.equal(parseVehicleNumber(bad), null);
 });
+
+test('Gattung auch ohne Leerzeichen (Transitous: „RE2“, „RB68“), aber nicht „REX“ oder „ICEx“', () => {
+  assert.equal(guessVehicle({ line: 'RE2', mode: 'regional' })?.product?.name, 'Regional-Express');
+  assert.equal(guessVehicle({ line: 'RB68', mode: 'regional' })?.product?.name, 'Regionalbahn');
+  assert.equal(guessVehicle({ line: 'RB 68', mode: 'regional' })?.product?.name, 'Regionalbahn');
+  assert.equal(guessVehicle({ line: 'ICE 7', mode: 'highspeed' })?.product?.name, 'Intercity-Express');
+  assert.equal(guessVehicle({ line: 'IC2052', mode: 'longdistance' })?.product?.name, 'Intercity/Eurocity');
+  assert.equal(guessVehicle({ line: 'REX 1', mode: 'regional' }), undefined);
+  assert.equal(guessVehicle({ line: 'RBX', mode: 'regional' }), undefined);
+});

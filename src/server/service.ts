@@ -357,7 +357,7 @@ export function createJourneyService(opts: JourneyServiceOptions) {
 
   /** Wagenreihungs-Anfrage aus einem Abschnitt (nur mit IRIS-Bahnhof und Zugnummer) */
   function sequenceQuery(leg: Leg): SequenceQuery | null {
-    const category = (leg.line ?? '').trim().match(/^([A-Z]{1,5})\b/i)?.[1];
+    const category = (leg.line ?? '').trim().match(/^([A-Z]{1,5})(?![A-Z])/i)?.[1];
     const eva = leg.from.irisRef?.eva;
     const departure = leg.from.plannedDeparture;
     if (!category || !leg.number || !eva || !departure) return null;
