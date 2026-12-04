@@ -1,0 +1,366 @@
+/**
+ * Nerd-Modus: Fahrzeug (Baureihe, Triebzug), geschätzte Position, Steckbrief und Quellen.
+ *
+ * Nur reine Funktionen ohne Netz. Abrufe (Wagenreihung, Wikipedia/Wikidata/Commons) stehen in `server/vehicle.ts`.
+ * Stand 2026-12-04: Antwortformat der Wagenreihung nach öffentlicher Doku nachgebaut, noch nicht mit echten Antworten
+ * geprüft – Baureihen-Erkennung bewusst tolerant (siehe `seriesFromUic`).
+ */
+import { allStops, arrTime, depTime, ms } from './journey.ts';
+import type { Leg, Stopover } from './types.ts';
+
+/** Text in beiden Sprachen */
+export type Bilingual = { de: string; en: string };
+
+export interface SeriesInfo {
+  /** Baureihe, z. B. „412“ */
+  id: string;
+  /** Anzeigename, z. B. „ICE 4“ */
+  name: string;
+  /** Artikel in der deutschsprachigen Wikipedia (Titel, nie geraten) */
+  wiki?: string;
+  /** Lok (Wagenzug) statt Triebzug */
+  locomotive?: boolean;
+}
+
+/**
+ * Bekannte Baureihen → Anzeigename und Wikipedia-Artikel (de).
+ * Titel bitte beim ersten echten Abruf prüfen (Spike); fehlt ein Titel, gibt es nur den Namen ohne Steckbrief.
+ */
+export const SERIES: Record<string, SeriesInfo> = Object.fromEntries(
+  (
+    [
+      ['401', 'ICE 1', 'ICE 1'],
+      ['402', 'ICE 2', 'ICE 2'],
+      ['403', 'ICE 3', 'ICE 3'],
+      ['406', 'ICE 3M', 'ICE 3'],
+      ['407', 'ICE 3 (Velaro D)', 'DB-Baureihe 407'],
+      ['408', 'ICE 3neo', 'ICE 3neo'],
+      ['411', 'ICE T (7-teilig)', 'ICE T'],
+      ['415', 'ICE T (5-teilig)', 'ICE T'],
+      ['412', 'ICE 4', 'ICE 4'],
+      ['4110', 'IC2 (Stadler KISS)', 'Stadler KISS'],
+      ['423', 'S-Bahn-Triebzug 423', 'DB-Baureihe 423'],
+      ['425', 'Regionaltriebzug 425', 'DB-Baureihe 425'],
+      ['430', 'S-Bahn-Triebzug 430', 'DB-Baureihe 430'],
+      ['440', 'Coradia Continental', 'Alstom Coradia Continental'],
+      ['1440', 'Coradia Continental', 'Alstom Coradia Continental'],
+      ['442', 'Talent 2', 'Bombardier Talent 2'],
+      ['445', 'Twindexx Vario', 'Bombardier Twindexx Vario'],
+      ['462', 'Desiro HC', 'Siemens Desiro HC'],
+      ['463', 'Mireo', 'Siemens Mireo'],
+      ['427', 'FLIRT', 'Stadler Flirt'],
+      ['428', 'FLIRT', 'Stadler Flirt'],
+      ['429', 'FLIRT', 'Stadler Flirt'],
+      ['1427', 'FLIRT', 'Stadler Flirt'],
+      ['1428', 'FLIRT', 'Stadler Flirt'],
+      ['3427', 'FLIRT', 'Stadler Flirt'],
+      ['622', 'Coradia LINT 54', 'Alstom Coradia LINT'],
+      ['623', 'Coradia LINT 41', 'Alstom Coradia LINT'],
+      ['648', 'Coradia LINT 41', 'Alstom Coradia LINT'],
+      ['643', 'Talent', 'Bombardier Talent'],
+      ['644', 'Talent', 'Bombardier Talent'],
+      ['612', 'RegioSwinger', 'DB-Baureihe 612'],
+      ['650', 'Regio-Shuttle RS1', 'Stadler Regio-Shuttle RS1'],
+    ] as [string, string, string][]
+  ).map(([id, name, wiki]) => [id, { id, name, wiki }]),
+);
+
+/** Loks (Wagenzüge, z. B. IC mit Doppelstockwagen): eigene Tabelle, damit ein Wagenzug nach der Lok benannt werden kann */
+export const LOCOMOTIVES: Record<string, SeriesInfo> = Object.fromEntries(
+  (
+    [
+      ['101', 'Lok 101', 'DB-Baureihe 101'],
+      ['111', 'Lok 111', 'DB-Baureihe 111'],
+      ['146', 'Lok 146 (TRAXX)', 'DB-Baureihe 146'],
+      ['147', 'Lok 147 (TRAXX AC3)', 'DB-Baureihe 147'],
+      ['193', 'Vectron', 'Siemens Vectron'],
+      ['218', 'Lok 218', 'DB-Baureihe 218'],
+      ['245', 'TRAXX DE ME', 'DB-Baureihe 245'],
+    ] as [string, string, string][]
+  ).map(([id, name, wiki]) => [id, { id, name, wiki, locomotive: true }]),
+);
+
+function digits(s: unknown): string {
+  return typeof s === 'string' || typeof s === 'number' ? String(s).replace(/\D/g, '') : '';
+}
+
+/**
+ * Baureihe aus der UIC-Fahrzeugnummer (12 Ziffern, z. B. „93 80 5412 006-2“): Ziffern 5–8 sind der Typcode.
+ * Je nach Fahrzeugart steht davor eine Kennziffer (0/5/9 …) – deshalb werden „5412“ → „412“ und „0425“ → „425“ mitgeprüft.
+ * Unbekannt → undefined.
+ */
+export function seriesFromUic(uic: unknown, table: Record<string, SeriesInfo> = { ...SERIES, ...LOCOMOTIVES }): SeriesInfo | undefined {
+  const d = digits(uic);
+  if (d.length < 8) return undefined;
+  const code = d.slice(4, 8);
+  for (const c of [code, code.replace(/^0+/, ''), code.slice(1)]) if (c && table[c]) return table[c];
+  return undefined;
+}
+
+/** Ein Zugteil der Wagenreihung (bei Flügelzügen mehrere) */
+export interface VehicleGroup {
+  /** Bezeichnung der Gruppe laut Wagenreihung, z. B. „ICE9004“ */
+  label: string;
+  /** Triebzugnummer („Tz“), wenn aus der Bezeichnung ablesbar */
+  tz?: string;
+  series?: SeriesInfo;
+  /** Zugnummer und Ziel dieses Teils (Flügelzüge) */
+  number?: string;
+  destination?: string;
+  /** Anzahl Fahrzeuge (Wagen/Lok) */
+  vehicles: number;
+}
+
+type RawVehicle = { vehicleID?: unknown; type?: { category?: unknown; constructionType?: unknown } };
+type RawGroup = { name?: unknown; transport?: { number?: unknown; destination?: { name?: unknown } }; vehicles?: RawVehicle[] };
+
+const isLoco = (v: RawVehicle) => /LOCOMOTIVE|^LOK$/i.test(String(v.type?.category ?? ''));
+
+/**
+ * Antwort von bahn.de `…/wagenreihung/vehicle-sequence` → Zugteile mit Baureihe.
+ * Triebzüge werden nach ihren Wagen benannt; reine Wagenzüge nach der Lok. Unbekanntes Format → [].
+ */
+export function parseVehicleSequence(raw: unknown): VehicleGroup[] {
+  const groups = (raw as { groups?: RawGroup[] } | null)?.groups;
+  if (!Array.isArray(groups)) return [];
+  return groups.map((g) => {
+    const vehicles = Array.isArray(g.vehicles) ? g.vehicles : [];
+    const cars = vehicles.filter((v) => !isLoco(v));
+    const locos = vehicles.filter(isLoco);
+    const series =
+      firstSeries(cars, SERIES) ?? firstSeries(locos, LOCOMOTIVES) ?? firstSeries(vehicles, { ...SERIES, ...LOCOMOTIVES });
+    const label = typeof g.name === 'string' ? g.name.trim() : '';
+    const tz = label.match(/(\d{3,4})\s*$/)?.[1];
+    const number = digits(g.transport?.number) || undefined;
+    const dest = g.transport?.destination?.name;
+    return {
+      label,
+      tz,
+      series,
+      number,
+      destination: typeof dest === 'string' && dest.trim() ? dest.trim() : undefined,
+      vehicles: vehicles.length,
+    };
+  });
+}
+
+function firstSeries(list: RawVehicle[], table: Record<string, SeriesInfo>): SeriesInfo | undefined {
+  for (const v of list) {
+    const s = seriesFromUic(v.vehicleID, table);
+    if (s) return s;
+  }
+  return undefined;
+}
+
+/**
+ * Ohne Wagenreihung: nur die Zuggattung als Produkt (kein bestimmtes Fahrzeug). `typical` kann eine eigene Tabelle
+ * „Linie → Baureihe“ ergänzen (z. B. Straßenbahnen einer Stadt – gehört in die einbindende App, nicht hierher).
+ */
+export const PRODUCTS: { match: RegExp; name: string; wiki: string }[] = [
+  { match: /^ICE\b/i, name: 'Intercity-Express', wiki: 'Intercity-Express' },
+  { match: /^(IC|EC)\b/i, name: 'Intercity/Eurocity', wiki: 'Intercity (Deutschland)' },
+  { match: /^RE\b/i, name: 'Regional-Express', wiki: 'Regional-Express' },
+  { match: /^RB\b/i, name: 'Regionalbahn', wiki: 'Regionalbahn' },
+  { match: /^S\s?\d/i, name: 'S-Bahn', wiki: 'S-Bahn' },
+];
+
+export type TypicalTable = (leg: Pick<Leg, 'line' | 'mode' | 'operator'>) => SeriesInfo | undefined;
+
+export interface VehicleGuess {
+  accuracy: 'exact' | 'typical' | 'product';
+  series?: SeriesInfo;
+  /** Produkt statt Fahrzeug (nur Gattung bekannt) */
+  product?: { name: string; wiki: string };
+  groups?: VehicleGroup[];
+}
+
+/** Bestes Wissen zum Fahrzeug: Wagenreihung → eigene Tabelle → Gattung */
+export function guessVehicle(leg: Pick<Leg, 'line' | 'mode' | 'operator'>, groups?: VehicleGroup[], typical?: TypicalTable): VehicleGuess | undefined {
+  const known = groups?.find((g) => g.series);
+  if (known) return { accuracy: 'exact', series: known.series, groups };
+  const t = typical?.(leg);
+  if (t) return { accuracy: 'typical', series: t };
+  const line = leg.line?.trim() ?? '';
+  const p = PRODUCTS.find((x) => x.match.test(line));
+  return p ? { accuracy: 'product', product: { name: p.name, wiki: p.wiki } } : undefined;
+}
+
+/** Geschätzte Position innerhalb eines Abschnitts (nur aus Fahrplan + Echtzeit, keine GPS-Daten) */
+export type VehiclePosition =
+  | { kind: 'before'; departsAt: string; estimated: true }
+  | { kind: 'at'; stop: Stopover; stopsLeft: number; estimated: true }
+  | { kind: 'between'; from: Stopover; to: Stopover; fraction: number; stopsLeft: number; estimated: true }
+  | { kind: 'arrived'; at: Stopover; estimated: true };
+
+/**
+ * Wo ist das Fahrzeug des Abschnitts zum Zeitpunkt `now` (ms)? Zwischen zwei Halten linear nach Zeit.
+ * `stopsLeft` = Halte bis einschließlich Ausstieg. Vor der Abfahrt kennt der Abschnitt die Halte davor nicht → „before“.
+ */
+export function estimatePosition(leg: Leg, now: number): VehiclePosition | undefined {
+  const stops = allStops(leg).filter((s) => !s.cancelled || s === leg.from || s === leg.to);
+  const n = stops.length;
+  const dep = (s: Stopover) => ms(depTime(s) ?? arrTime(s));
+  const arr = (s: Stopover) => ms(arrTime(s) ?? depTime(s));
+  const start = dep(stops[0]);
+  if (!Number.isFinite(start)) return undefined;
+  if (now < start) return { kind: 'before', departsAt: depTime(stops[0]) ?? arrTime(stops[0])!, estimated: true };
+  if (now >= arr(stops[n - 1])) return { kind: 'arrived', at: stops[n - 1], estimated: true };
+  for (let i = 0; i < n - 1; i++) {
+    const a = stops[i];
+    const b = stops[i + 1];
+    // am Halt a (Ankunft ≤ jetzt < Abfahrt)
+    if (i > 0 && now >= arr(a) && now < dep(a)) return { kind: 'at', stop: a, stopsLeft: n - 1 - i, estimated: true };
+    const t0 = dep(a);
+    const t1 = arr(b);
+    if (now >= t0 && now < t1) {
+      const f = t1 > t0 ? (now - t0) / (t1 - t0) : 0;
+      return { kind: 'between', from: a, to: b, fraction: Math.min(1, Math.max(0, f)), stopsLeft: n - 1 - i, estimated: true };
+    }
+  }
+  // Lücke in den Daten (z. B. fehlende Zeiten): letzter Halt, dessen Ankunft vorbei ist
+  let last = 0;
+  for (let i = 0; i < n; i++) if (arr(stops[i]) <= now) last = i;
+  return { kind: 'at', stop: stops[last], stopsLeft: n - 1 - last, estimated: true };
+}
+
+/** Bildnachweis (Pflicht: ohne Lizenz kein Bild) */
+export interface ImageCredit {
+  author?: string;
+  authorUrl?: string;
+  license: string;
+  licenseUrl?: string;
+  /** Dateiseite bei Wikimedia Commons */
+  fileUrl: string;
+}
+
+export interface VehicleImage {
+  /** Adresse des Bildes – in Apps über den eigenen Server ausliefern (Datenschutz der Betrachter) */
+  src: string;
+  width?: number;
+  height?: number;
+  credit: ImageCredit;
+}
+
+export interface WikiProfile {
+  title: string;
+  lang: string;
+  /** erster Absatz (Text) */
+  extract: string;
+  /** Kurzbeschreibung, z. B. „Hochgeschwindigkeitszug“ */
+  description?: string;
+  url: string;
+  wikidata?: string;
+  image?: VehicleImage;
+}
+
+const PD = /public domain|^pd\b|cc0|gemeinfrei/i;
+
+/** Bild nur mit vollständigem Nachweis: Lizenz + Dateiseite, Urheber (außer gemeinfrei) */
+export function creditComplete(c: Partial<ImageCredit> | undefined): c is ImageCredit {
+  if (!c?.license?.trim() || !c.fileUrl) return false;
+  return PD.test(c.license) || !!c.author?.trim();
+}
+
+/** HTML aus Commons-Metadaten (`extmetadata.Artist`) → Text + erster Link */
+export function htmlToCredit(html: string | undefined): { text?: string; url?: string } {
+  if (!html) return {};
+  const href = html.match(/href="([^"]+)"/i)?.[1];
+  const text = decodeEntities(html.replace(/<[^>]*>/g, ' '))
+    .replace(/\s+/g, ' ')
+    .trim();
+  const url = href ? (href.startsWith('//') ? `https:${href}` : href.startsWith('/') ? `https://commons.wikimedia.org${href}` : href) : undefined;
+  return { text: text || undefined, url: url && /^https:\/\//.test(url) ? url : undefined };
+}
+
+function decodeEntities(s: string): string {
+  return s
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;|&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+/** Externe Quelle für Nachweise und die Seite „Quellen & Lizenzen“ */
+export interface SourceRef {
+  id: string;
+  name: string;
+  url: string;
+  /** wofür die Quelle genutzt wird */
+  use: Bilingual;
+  /** Lizenz bzw. Nutzungsbedingungen (kurz) */
+  terms?: Bilingual;
+  termsUrl?: string;
+}
+
+/** Quellen dieses Pakets. Apps hängen ihre eigenen an (z. B. Verkehrsverbünde). */
+export const SOURCES: SourceRef[] = [
+  {
+    id: 'transitous',
+    name: 'Transitous',
+    url: 'https://transitous.org',
+    use: { de: 'Fahrplan, Echtzeit und Verbindungssuche (MOTIS 2)', en: 'Timetables, real-time data and routing (MOTIS 2)' },
+    terms: { de: 'Nicht kommerzielle Nutzung, Quellen je Datensatz', en: 'Non-commercial use, per-dataset sources' },
+    termsUrl: 'https://transitous.org/api/',
+  },
+  {
+    id: 'motis',
+    name: 'MOTIS',
+    url: 'https://github.com/motis-project/motis',
+    use: { de: 'Routing-Software hinter Transitous', en: 'Routing software behind Transitous' },
+    terms: { de: 'MIT / Apache 2.0', en: 'MIT / Apache 2.0' },
+  },
+  {
+    id: 'delfi',
+    name: 'DELFI',
+    url: 'https://www.delfi.de',
+    use: { de: 'Fahrplan- und Echtzeitdaten für Deutschland (über Transitous)', en: 'Timetable and real-time data for Germany (via Transitous)' },
+  },
+  {
+    id: 'iris',
+    name: 'DB IRIS',
+    url: 'https://iris.noncd.db.de/iris-tts/timetable',
+    use: { de: 'Gleise und Gleiswechsel (inoffiziell)', en: 'Platforms and platform changes (unofficial)' },
+  },
+  {
+    id: 'db-wagenreihung',
+    name: 'Deutsche Bahn – Wagenreihung (bahn.de)',
+    url: 'https://www.bahn.de/service/fahrplaene/wagenreihung',
+    use: { de: 'Fahrzeuge und Baureihe am Reisetag (inoffiziell)', en: 'Vehicles and class on the day of travel (unofficial)' },
+  },
+  {
+    id: 'wikipedia',
+    name: 'Wikipedia',
+    url: 'https://de.wikipedia.org',
+    use: { de: 'Steckbrief zum Fahrzeug', en: 'Vehicle profile' },
+    terms: { de: 'Text: CC BY-SA 4.0', en: 'Text: CC BY-SA 4.0' },
+    termsUrl: 'https://creativecommons.org/licenses/by-sa/4.0/deed.de',
+  },
+  {
+    id: 'wikidata',
+    name: 'Wikidata',
+    url: 'https://www.wikidata.org',
+    use: { de: 'Zuordnung Artikel → Bild', en: 'Article → image mapping' },
+    terms: { de: 'CC0', en: 'CC0' },
+    termsUrl: 'https://creativecommons.org/publicdomain/zero/1.0/deed.de',
+  },
+  {
+    id: 'commons',
+    name: 'Wikimedia Commons',
+    url: 'https://commons.wikimedia.org',
+    use: { de: 'Fotos der Fahrzeuge (Urheber und Lizenz am Bild)', en: 'Vehicle photos (author and licence shown with each photo)' },
+  },
+];
+
+/** Quellen einer Fahrzeug-Anzeige, je nachdem was wirklich genutzt wurde */
+export function vehicleSources(v: { guess?: VehicleGuess; wiki?: WikiProfile }): SourceRef[] {
+  const ids = new Set<string>(['transitous']);
+  if (v.guess?.accuracy === 'exact') ids.add('db-wagenreihung');
+  if (v.wiki) ids.add('wikipedia');
+  if (v.wiki?.wikidata && v.wiki.image) ids.add('wikidata');
+  if (v.wiki?.image) ids.add('commons');
+  return SOURCES.filter((s) => ids.has(s.id));
+}

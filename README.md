@@ -176,6 +176,21 @@ const { journey: live } = await refreshJourney(journey, (tripId) => client.trip(
 console.log(progress(live).phase, transfers(live));
 ```
 
+### Nerd-Modus (in Arbeit)
+
+Fahrzeug, geschätzte Position und Steckbrief zu einem Abschnitt – Bausteine, Oberfläche folgt:
+
+- `reisebegleitung`: `parseVehicleSequence`, `seriesFromUic` (Baureihe aus der UIC-Nummer), `guessVehicle` (Wagenreihung →
+  eigene Tabelle → Gattung, mit Kennzeichnung `exact`/`typical`/`product`), `estimatePosition` (nur aus Fahrplan + Echtzeit,
+  immer „geschätzt“), `SOURCES`/`vehicleSources` für Nachweise.
+- `reisebegleitung/server`: `createVehicleLookup({ userAgent, cache, fetchSequence? })` mit `coachSequence()` (Wagenreihung von
+  bahn.de, inoffiziell, nur am Reisetag; bei Ablehnung `SequenceBlocked`, Abruf über `fetchSequence` austauschbar),
+  `wiki()` (Wikipedia-Steckbrief, Bild aus Wikidata `P18`, Urheber und Lizenz aus Wikimedia Commons – **ohne vollständigen
+  Nachweis kein Bild**) und `image()` (Durchreiche nur für Vorschaubilder von `upload.wikimedia.org`, damit Betrachter nichts
+  direkt von Dritten laden).
+
+Nur auf Anfrage abrufen (Aufklappen), nicht im Minuten-Cron.
+
 ## App-Icon
 
 Quelle ist `app/web/public/icon.svg` (Zug mit Strecke und Ziel-Pin, 512 × 512, vollflächiger Hintergrund – Ecken rundet das System).
