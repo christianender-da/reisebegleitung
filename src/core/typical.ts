@@ -9,6 +9,7 @@ import { LOCOMOTIVES, SERIES, type SeriesInfo, type TypicalRow } from './vehicle
 import { TYPICAL_RMV_LINES } from './typical-rmv.generated.ts';
 import { TYPICAL_ST_LINES } from './typical-st.generated.ts';
 import { TYPICAL_TH_LINES } from './typical-th.generated.ts';
+import { TYPICAL_TRAM } from './tram.ts';
 
 export interface TypicalLine {
   /** Linie wie in der Liste, z. B. „RB 68“ */
@@ -113,7 +114,7 @@ export const TH_DETAILS: TypicalDetail[] = [
 export const TYPICAL_TH: TypicalRow[] = withDetails(typicalFromLines(TYPICAL_TH_LINES, 'wikipedia-th-linien'), TYPICAL_TH_LINES, TH_DETAILS);
 
 /** eingebaute Tabellen für `TYPICAL_TABLES` (eigenständige App), kommagetrennt */
-export const TYPICAL_TABLES: Record<string, TypicalRow[]> = { rmv: TYPICAL_RMV, 'sachsen-anhalt': TYPICAL_ST, thueringen: TYPICAL_TH };
+export const TYPICAL_TABLES: Record<string, TypicalRow[]> = { rmv: TYPICAL_RMV, 'sachsen-anhalt': TYPICAL_ST, thueringen: TYPICAL_TH, strassenbahn: TYPICAL_TRAM };
 
 export function typicalTablesFrom(names: string | undefined): TypicalRow[] {
   return (names ?? '')

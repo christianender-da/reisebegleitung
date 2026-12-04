@@ -491,3 +491,45 @@ test('Thüringen (Erfurt): echte Transitous-Namen → Fahrzeug mit Foto in Betre
   assert.equal(v('RE55', 'DB Regio AG Bayern')?.wiki, 'Bombardier Twindexx Vario');
   assert.equal(typicalTablesFrom('thueringen').length, TYPICAL_TH.length);
 });
+
+test('Straßenbahn Darmstadt/Halle/Erfurt: typisch je Linie, Wagennummer je Betrieb, Fotos', async () => {
+  const { TYPICAL_TRAM, tramTypeFor, TRAM_TYPES } = await import('../src/core/tram.ts');
+  const { parseVehicleNumber, seriesInfo } = await import('../src/core/vehicle.ts');
+  const t = typicalTable(TYPICAL_TRAM);
+  const tram = (line: string, operator: string) => t({ line, operator, mode: 'tram' });
+  // Darmstadt: Linie 3 nur Niederflur
+  assert.equal(tram('3', 'HEAG Mobilo')?.name, 'ST15 (Stadler Tina), ST14 oder ST13');
+  assert.equal(tram('5', 'HEAG Mobilo')?.name, 'ST15 (Stadler Tina), ST14, ST13 oder ST12');
+  assert.equal(tram('5', 'HEAG Mobilo')?.image, 'Darmstadt tram 2025 03.jpg');
+  // Halle: MGT-XL auf 1, 2, 3, 10
+  assert.match(tram('10', 'Hallesche Verkehrs-AG')?.name ?? '', /^Stadler Tina/);
+  assert.match(tram('7', 'Hallesche Verkehrs-AG')?.name ?? '', /^MGT6D/);
+  // Erfurt
+  assert.equal(tram('4', 'Erfurter Verkehrsbetriebe AG')?.name, 'Combino (fünfteilig) oder Tramlink');
+  assert.equal(tram('3', 'Erfurter Verkehrsbetriebe AG')?.wiki, 'Duewag MGT6D');
+  // nur Straßenbahn, nur bekannte Betriebe
+  assert.equal(t({ line: '3', operator: 'HEAG mobiBus GmbH + Co. KG', mode: 'bus' }), undefined);
+  assert.equal(tram('3', 'Leipziger Verkehrsbetriebe'), undefined);
+  // Nummern: Darmstadt lang und kurz, Halle/Erfurt trotz gleicher Nummern getrennt
+  assert.equal(tramTypeFor(22101, 'HEAG Mobilo')?.id, 'heag-st15');
+  assert.equal(tramTypeFor(101, 'HEAG Mobilo')?.id, 'heag-st15');
+  assert.equal(tramTypeFor(786, 'HEAG Mobilo')?.id, 'heag-st14');
+  assert.equal(tramTypeFor(9121, 'HEAG Mobilo')?.id, 'heag-st12');
+  assert.equal(tramTypeFor(610, 'Hallesche Verkehrs-AG')?.id, 'havag-mgt6d');
+  assert.equal(tramTypeFor(681, 'Hallesche Verkehrs-AG')?.id, 'havag-mgtk');
+  assert.equal(tramTypeFor(610, 'Erfurter Verkehrsbetriebe AG')?.id, 'evag-mgt6d');
+  assert.equal(tramTypeFor(681, 'Erfurter Verkehrsbetriebe AG'), undefined);
+  assert.equal(tramTypeFor(716, 'Erfurter Verkehrsbetriebe AG')?.id, 'evag-combino3');
+  assert.equal(tramTypeFor(801, 'Erfurter Verkehrsbetriebe AG')?.id, 'evag-tramlink');
+  assert.equal(tramTypeFor(801, undefined), undefined);
+  // Eingabe
+  assert.deepEqual(parseVehicleNumber('Tw 0786', 'tram', 'HEAG Mobilo'), { display: 'Tw 0786', seriesId: 'heag-st14' });
+  assert.deepEqual(parseVehicleNumber('999', 'tram', 'HEAG Mobilo'), { display: 'Tw 999', seriesId: undefined });
+  assert.equal(parseVehicleNumber('ST 15', 'tram', 'HEAG Mobilo'), null);
+  assert.equal(parseVehicleNumber('423 412', 'suburban')?.seriesId, '423', 'Züge unverändert');
+  assert.equal(seriesInfo('evag-tramlink')?.wiki, 'Vossloh Tramlink');
+  // Nachweis am Fahrzeug
+  const g = guessVehicle({ line: '3', operator: 'HEAG Mobilo', mode: 'tram' }, undefined, t);
+  assert.ok(vehicleSources({ guess: g }).some((s) => s.id === 'wikipedia-tram-darmstadt'));
+  for (const x of Object.values(TRAM_TYPES)) assert.ok(x.image && x.wiki && x.source, x.id);
+});

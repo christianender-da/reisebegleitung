@@ -2016,3 +2016,38 @@ function NearbyDetails({ load }: { load: () => Promise<NearbyView> }) {
     </details>
   );
 }
+
+export interface StationPanelProps {
+  /** lädt den Steckbrief (z. B. GET …/station) */
+  load: () => Promise<StationView>;
+  /** Adresse des Fotos */
+  imageUrl: string;
+  /** lädt die Umgebung (erst beim Aufklappen; beim ersten Mal langsam) */
+  nearby: () => Promise<NearbyView>;
+  lang?: Lang;
+}
+
+/** Bahnhofs-Steckbrief für andere Ansichten (z. B. Abfahrtstafel) – wie im Nerd-Modus der Reisebegleitung */
+export function StationPanel({ load, imageUrl, nearby, lang = 'de' }: StationPanelProps) {
+  const ctx = useMemo(() => ({ api: noApi, i: i18n(lang), shareUrl: defaultShareUrl }), [lang]);
+  const [data, setData] = useState<StationView | null | 'failed' | 'none'>(null);
+  useEffect(() => {
+    let alive = true;
+    load()
+      .then((v) => alive && setData(v.wiki || v.facts.opened || v.facts.tracks ? v : 'none'))
+      .catch((e) => alive && setData(e instanceof JourneyApiError && e.status === 404 ? 'none' : String(e?.message ?? e).includes('404') ? 'none' : 'failed'));
+    return () => {
+      alive = false;
+    };
+  }, [load]);
+  return (
+    <Ctx.Provider value={ctx}>
+      <div class="rb-root rb-station-panel rb-small">
+        {!data && <p class="rb-muted">{ctx.i.t('loading')}</p>}
+        {data === 'failed' && <p class="rb-muted">{ctx.i.t('stationFailed')}</p>}
+        {data === 'none' && <p class="rb-muted">{ctx.i.t('stationNone')}</p>}
+        {data && typeof data === 'object' && <StationCard v={data} image={data.wiki?.image ? imageUrl : undefined} nearby={nearby} />}
+      </div>
+    </Ctx.Provider>
+  );
+}

@@ -12,3 +12,4 @@ export * from './lines.ts';
 export * from './vehicle.ts';
 export * from './typical.ts';
 export * from './station.ts';
+export * from './tram.ts';

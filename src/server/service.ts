@@ -51,6 +51,8 @@ import {
   SERIES,
   LOCOMOTIVES,
   type VehicleObservation,
+  TRAM_FLEETS,
+  TRAM_TYPES,
   typicalTable,
   vehicleView,
   type TypicalRow,
@@ -786,7 +788,7 @@ export function createJourneyService(opts: JourneyServiceOptions) {
     /** eigene Angabe: Fahrzeugnummer eintippen ({ number }); unlesbar → bad-number */
     async setVehicle(scope: string, id: string, k: unknown, b: { number?: unknown }): Promise<VehicleView> {
       const { r, index, leg } = await editableLeg(scope, id, k);
-      const number = parseVehicleNumber(b.number, leg.mode);
+      const number = parseVehicleNumber(b.number, leg.mode, leg.operator);
       if (!number) throw new JourneyError('bad-number');
       await observe(r, index, { number, source: 'manual', at: nowIso() });
       return (await legVehicle(r, index)).view;
@@ -809,7 +811,8 @@ export function createJourneyService(opts: JourneyServiceOptions) {
       const m = typeof b.image === 'string' && b.image.length <= VEHICLE_PHOTO_MAX ? b.image.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/) : null;
       if (!m) throw new JourneyError('bad-request');
       const t = guessVehicle(leg, undefined, typical)?.series;
-      const candidates = Object.values({ ...SERIES, ...LOCOMOTIVES }).map((x) => ({ id: x.id, name: x.name }));
+      const tramFleet = leg.mode === 'tram' ? TRAM_FLEETS.find((f) => f.operator.test(leg.operator ?? '')) : undefined;
+      const candidates = (tramFleet ? tramFleet.types.map((id) => TRAM_TYPES[id]) : Object.values({ ...SERIES, ...LOCOMOTIVES })).map((x) => ({ id: x.id, name: x.name }));
       const result = await identify({
         mediaType: m[1] as PhotoRequest['mediaType'],
         data: m[2],
@@ -819,7 +822,7 @@ export function createJourneyService(opts: JourneyServiceOptions) {
         typical: t ? { id: t.id, name: t.name } : undefined,
         candidates,
       });
-      const number = result?.number ? parseVehicleNumber(result.number, leg.mode) : null;
+      const number = result?.number ? parseVehicleNumber(result.number, leg.mode, leg.operator) : null;
       const series = result?.series && result.confidence !== 'low' && candidates.some((c) => c.id === result.series) ? result.series : undefined;
       let saved = false;
       if (number || series) {
