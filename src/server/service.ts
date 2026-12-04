@@ -145,6 +145,16 @@ export interface VehicleSighting {
   at: string;
 }
 
+/** Linie ohne gespeicherte Reise (z. B. aus einer Abfahrtstafel) */
+export interface LineInput {
+  line: string;
+  /** Betreiber wie bei Transitous, z. B. „DB Regio AG Mitte Region Hessen“ (leer = unbekannt) */
+  operator?: string;
+  mode: Leg['mode'];
+}
+
+const LINE_MODES: Leg['mode'][] = ['highspeed', 'longdistance', 'night', 'regional', 'suburban', 'subway', 'tram', 'bus', 'coach', 'ferry', 'other'];
+
 /** max. Größe eines Fotos (data:-URL) */
 export const VEHICLE_PHOTO_MAX = 1_500_000;
 
@@ -426,6 +436,18 @@ export function createJourneyService(opts: JourneyServiceOptions) {
     const view = vehicleView(index, guess, wiki);
     if (vehicleOpts?.identifyPhoto) view.canIdentify = true;
     return { view, wiki };
+  }
+
+  /** Linie ohne Reise → Fahrzeug (Eingaben begrenzt, sie kommen aus Abfahrtsdaten bzw. der Adresse) */
+  async function lineVehicle(input: LineInput): Promise<{ view: VehicleView; wiki: WikiProfile | null }> {
+    if (!vehicles) throw new JourneyError('not-found');
+    const line = typeof input.line === 'string' ? input.line.trim() : '';
+    const operator = typeof input.operator === 'string' ? input.operator.trim() : '';
+    if (!line || line.length > 24 || operator.length > 100 || !LINE_MODES.includes(input.mode)) throw new JourneyError('not-found');
+    const leg = { line, operator: operator || undefined, mode: input.mode } as Leg;
+    const guess = guessVehicle(leg, undefined, typical);
+    const wiki = await profileFor(guess);
+    return { view: vehicleView(-1, guess, wiki), wiki };
   }
 
   /** eigene Angabe speichern und als Sichtung melden */
@@ -799,6 +821,21 @@ export function createJourneyService(opts: JourneyServiceOptions) {
         saved = true;
       }
       return { vehicle: (await legVehicle(r, index)).view, result, saved };
+    },
+
+    /**
+     * Fahrzeug zu einer Linie ohne gespeicherte Reise (z. B. Abfahrtstafel): Tabelle „typisch“ bzw. Gattung + Steckbrief.
+     * `leg` = Linie, Betreiber (wie Transitous), Verkehrsmittel. Ergebnis `leg: -1`. Ungültig/Nerd-Modus aus → not-found.
+     */
+    async vehicleForLine(input: LineInput): Promise<VehicleView> {
+      return (await lineVehicle(input)).view;
+    },
+
+    /** Foto dazu (Durchreiche wie bei `vehicleImage`); 404 ohne Foto */
+    async vehicleImageForLine(input: LineInput): Promise<Response> {
+      const { wiki } = await lineVehicle(input).catch(() => ({ wiki: null }));
+      if (!wiki?.image || !vehicles) return new Response('not found', { status: 404 });
+      return vehicles.image(wiki.image.src);
     },
 
     /** Fahrzeug ohne Abruf (Tabelle „typisch“ bzw. Gattung) – z. B. für die einfache Ansicht; null = Nerd-Modus aus */
