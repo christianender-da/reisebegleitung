@@ -1,0 +1,12 @@
+{
+ "type": "standard",
+ "title": "Darmstadt-Eberstadt",
+ "description": "Stadtteil von Darmstadt",
+ "wikibase_item": "Q1166430",
+ "extract": "Eberstadt ist ein Stadtteil der südhessischen kreisfreien Stadt Darmstadt, der im Süden der Stadt liegt und zusammen mit Arheilgen im Jahr 1937 eingemeindet wurde.",
+ "content_urls": {
+  "desktop": {
+   "page": "https://de.wikipedia.org/wiki/Darmstadt-Eberstadt"
+  }
+ }
+}

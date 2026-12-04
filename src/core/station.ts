@@ -78,6 +78,8 @@ export interface NearbyItem {
 
 export interface NearbyView {
   items: NearbyItem[];
+  /** Grund, falls die Umgebung gerade nicht abrufbar ist (z. B. „overpass 429“, „Zeitüberschreitung“) – nicht gecacht */
+  error?: string;
   /** Stand der Daten */
   at: string;
   sources: SourceRef[];
