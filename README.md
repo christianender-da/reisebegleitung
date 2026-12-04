@@ -206,6 +206,14 @@ Einbinden:
   `SOURCES`/`vehicleSources`; Server: `createVehicleLookup({ userAgent, cache, fetchSequence? })` mit `wiki()`, `image()`
   (Durchreiche nur für Commons-Vorschaubilder von `upload.wikimedia.org` bzw. `thumb.wikimedia.org`) und `coachSequence()`.
 
+**Eigene Angabe (ab 0.9.0-beta.1):** Wer bearbeiten darf, tippt in „Fahrzeug & Position“ die Fahrzeugnummer ein
+(„423 412“, 12-stellige UIC-Nummer mit Prüfziffer, ICE „Tz 9004“) – dann heißt es „laut deiner Angabe“, auch auf
+Teilen-Links. Mit `vehicle.identifyPhoto` (z. B. ein Bildmodell der einbindenden App, Key bleibt dort) erscheint
+„📷 Per Foto bestimmen“: Foto im Browser auf 1024 px verkleinert und ohne Metadaten, nicht gespeichert; gelesene Nummer →
+exakt, sonst Baureihe nur bei sicherer Erkennung. `vehicle.onObserved` meldet jede Angabe als Sichtung (Linie, Betreiber,
+Baureihe, Nummer – ohne Foto), z. B. um eine „typisch“-Tabelle zu verbessern. Gespeichert wird die Angabe je Abschnitt in
+`journey_prefs` (keine Migration). Schnittstelle: `PUT`/`DELETE /trips/<id>/legs/<k>/vehicle`, `POST …/vehicle/photo`.
+
 Last: Abrufe nur beim Aufklappen (nie im Minuten-Cron), Steckbrief 7 Tage und Fotos 30 Tage im Cache.
 
 **Wagenreihung:** Es gibt keine frei nutzbare Quelle. Die inoffizielle bahn.de-Schnittstelle lehnte im Spike (2026-12-04)

@@ -24,6 +24,9 @@
  *   DELETE /avatar                                                      (canEdit)
  *   GET    /trips/<id>/legs/<k>/vehicle        Nerd-Modus: Fahrzeug, Steckbrief, Quellen (für alle, die die Reisen sehen)
  *   GET    /trips/<id>/legs/<k>/vehicle/image  Foto dazu (Durchreiche, 404 = keins)
+ *   PUT    /trips/<id>/legs/<k>/vehicle  { number }   eigene Angabe (canEdit; 400 bad-number)
+ *   DELETE /trips/<id>/legs/<k>/vehicle             Angabe entfernen (canEdit)
+ *   POST   /trips/<id>/legs/<k>/vehicle/photo  { image: data:-URL }  Foto auswerten (canEdit; 409 photo-off)
  *   GET    /stops?q=                                                     (canEdit)
  *   GET    /plan?from&to&time&arriveBy=1&ticket&dticket=1                (canEdit)
  */
@@ -63,7 +66,15 @@ function withPrivateCache(res: Response): Response {
 }
 
 const status = (code: string) =>
-  code === 'bad-request' || code === 'plan-expired' ? 400 : code === 'not-found' ? 404 : code === 'push-off' || code === 'too-many' || code === 'not-now' ? 409 : code === 'expired' ? 410 : 502;
+  code === 'bad-request' || code === 'plan-expired' || code === 'bad-number'
+    ? 400
+    : code === 'not-found'
+      ? 404
+      : code === 'push-off' || code === 'too-many' || code === 'not-now' || code === 'photo-off'
+        ? 409
+        : code === 'expired'
+          ? 410
+          : 502;
 
 /**
  * path: Pfad unterhalb des Einhängepunkts, z. B. „/trips“ (bei Einhängen unter /api/journey der Rest nach /api/journey)
@@ -110,6 +121,13 @@ export async function handleJourneyRequest(service: JourneyService, request: Req
         await service.revokeShare(ctx.scope, tripId, decodeURIComponent(parts[3]));
         return json({ ok: true });
       }
+    }
+    if (parts[0] === 'trips' && parts[2] === 'legs' && parts[4] === 'vehicle') {
+      const tripId = decodeURIComponent(parts[1]);
+      const k = legIndex(parts[3]);
+      if (parts.length === 5 && method === 'PUT') return json({ vehicle: await service.setVehicle(ctx.scope, tripId, k, body) });
+      if (parts.length === 5 && method === 'DELETE') return json({ vehicle: await service.clearVehicle(ctx.scope, tripId, k) });
+      if (parts.length === 6 && parts[5] === 'photo' && method === 'POST') return json(await service.identifyVehicle(ctx.scope, tripId, k, body));
     }
     if (parts[0] === 'trips' && parts.length === 3 && parts[2] === 'alternatives' && method === 'POST') {
       return json({ trip: await service.searchAlternatives(ctx.scope, decodeURIComponent(parts[1])) });

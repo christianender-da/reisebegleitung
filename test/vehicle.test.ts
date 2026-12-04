@@ -284,7 +284,7 @@ test('Lookup: Steckbrief mit Bild aus Wikidata P18 und Nachweis aus Commons (ech
   assert.equal(w?.image?.credit.licenseUrl, 'https://creativecommons.org/licenses/by-sa/4.0');
   assert.equal(w?.image?.credit.fileUrl, 'https://commons.wikimedia.org/wiki/File:ICE_4_Berlin_S%C3%BCdkreuz_(20171004_144102).jpg');
   assert.deepEqual(
-    vehicleSources({ guess: { accuracy: 'exact' }, wiki: w! }).map((s) => s.id),
+    vehicleSources({ guess: { accuracy: 'exact', groups: parseVehicleSequence(SEQUENCE) }, wiki: w! }).map((s) => s.id),
     ['transitous', 'db-wagenreihung', 'wikipedia', 'wikidata', 'commons'],
   );
   // zweiter Abruf aus dem Cache
@@ -342,4 +342,34 @@ test('Lookup: Bild-Durchreiche prüft Adresse und Typ', async () => {
   assert.equal(r.headers.get('content-type'), 'image/jpeg');
   assert.equal((await lookup.image('https://example.org/x.jpg')).status, 400);
   assert.equal((await lookup.image('https://upload.wikimedia.org/wikipedia/commons/thumb/b/bb/Y.jpg/640px-Y.jpg')).status, 502);
+});
+
+test('Fahrzeugnummer: UIC mit Prüfziffer, Baureihe + Laufnummer, Triebzug', async () => {
+  const { parseVehicleNumber, uicCheckDigit } = await import('../src/core/vehicle.ts');
+  const base = '94800423412';
+  const uic = `${base}${uicCheckDigit(base)}`;
+  const n = parseVehicleNumber(`94 80 0423 412-${uic[11]} D-DB`);
+  assert.equal(n?.seriesId, '423');
+  assert.equal(n?.display, `423 412-${uic[11]}`);
+  assert.equal(n?.uic, uic);
+  // Tippfehler in der Prüfziffer
+  assert.equal(parseVehicleNumber(`94 80 0423 412-${(Number(uic[11]) + 1) % 10}`), null);
+  assert.deepEqual(parseVehicleNumber('423 412'), { display: '423 412', seriesId: '423' });
+  assert.equal(parseVehicleNumber('0423-412')?.display, '423 412');
+  assert.equal(parseVehicleNumber('1440 213')?.seriesId, '1440');
+  assert.equal(parseVehicleNumber('999 123')?.seriesId, '999', 'unbekannte Baureihe erlaubt');
+  assert.deepEqual(parseVehicleNumber('Tz 9004'), { display: 'Tz 9004', tz: '9004' });
+  assert.equal(parseVehicleNumber('9004', 'highspeed')?.tz, '9004');
+  assert.equal(parseVehicleNumber('9004', 'regional'), null, 'bloße Zahl nur bei Fernzügen als Tz');
+  for (const bad of ['', 'abc', '12', 42, null, 'x'.repeat(80)]) assert.equal(parseVehicleNumber(bad), null);
+});
+
+test('Gattung auch ohne Leerzeichen (Transitous: „RE2“, „RB68“), aber nicht „REX“ oder „ICEx“', () => {
+  assert.equal(guessVehicle({ line: 'RE2', mode: 'regional' })?.product?.name, 'Regional-Express');
+  assert.equal(guessVehicle({ line: 'RB68', mode: 'regional' })?.product?.name, 'Regionalbahn');
+  assert.equal(guessVehicle({ line: 'RB 68', mode: 'regional' })?.product?.name, 'Regionalbahn');
+  assert.equal(guessVehicle({ line: 'ICE 7', mode: 'highspeed' })?.product?.name, 'Intercity-Express');
+  assert.equal(guessVehicle({ line: 'IC2052', mode: 'longdistance' })?.product?.name, 'Intercity/Eurocity');
+  assert.equal(guessVehicle({ line: 'REX 1', mode: 'regional' }), undefined);
+  assert.equal(guessVehicle({ line: 'RBX', mode: 'regional' }), undefined);
 });

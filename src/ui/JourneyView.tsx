@@ -34,7 +34,7 @@ import {
 } from '../core/index.ts';
 import type { ShareInfo, SharedTripView, TripView } from '../server/service.ts';
 import { JourneyApiError, type JourneyApi } from './api.ts';
-import { prepareAvatar } from './avatar.ts';
+import { prepareAvatar, preparePhoto } from './avatar.ts';
 import { MissedIcon, VehicleIcon, WalkerIcon, walkPace } from './icons.tsx';
 import { i18n, trackText, type I18n, type Key, type Lang } from './i18n.ts';
 import { positionText } from './vehicleText.ts';
@@ -45,6 +45,12 @@ import { positionText } from './vehicleText.ts';
 interface VehicleSource {
   load(tripId: string, leg: number): Promise<VehicleView>;
   image(tripId: string, leg: number): string;
+  /** nur für Bearbeitende: eigene Angabe / Foto */
+  edit?: {
+    set(tripId: string, leg: number, number: string): Promise<VehicleView>;
+    clear(tripId: string, leg: number): Promise<VehicleView>;
+    identify(tripId: string, leg: number, image: string): Promise<{ vehicle: VehicleView; result: { reason?: string } | null; saved: boolean }>;
+  };
 }
 const Ctx = createContext<{
   api: JourneyApi;
@@ -327,8 +333,22 @@ export function JourneyView({ api, canEdit, lang = 'de', refreshMs = 60_000, sha
   const avatarVersion = data?.avatar ?? null;
   const [nerd, setNerd] = useNerd();
   const vehicle = useMemo<VehicleSource | undefined>(
-    () => (api.vehicle && api.vehicleImageUrl ? { load: (id, leg) => api.vehicle!(id, leg), image: (id, leg) => api.vehicleImageUrl!(id, leg) } : undefined),
-    [api],
+    () =>
+      api.vehicle && api.vehicleImageUrl
+        ? {
+            load: (id, leg) => api.vehicle!(id, leg),
+            image: (id, leg) => api.vehicleImageUrl!(id, leg),
+            edit:
+              canEdit && api.setVehicle && api.clearVehicle && api.identifyVehicle
+                ? {
+                    set: async (id, leg, n) => (await api.setVehicle!(id, leg, n)).vehicle,
+                    clear: async (id, leg) => (await api.clearVehicle!(id, leg)).vehicle,
+                    identify: (id, leg, img) => api.identifyVehicle!(id, leg, img),
+                  }
+                : undefined,
+          }
+        : undefined,
+    [api, canEdit],
   );
   const ctx = useMemo(
     () => ({ api, i, shareUrl, avatar: avatarVersion ? api.avatarUrl(avatarVersion) : undefined, nerd: nerd && !!vehicle, vehicle }),
@@ -1525,7 +1545,10 @@ function VehicleDetails({ tripId, leg, k, now, source }: { tripId: string; leg: 
       )}
       {open && !data && <p class="rb-muted">{i.t('loading')}</p>}
       {data === 'failed' && <p class="rb-muted">{i.t('vehicleFailed')}</p>}
-      {data && data !== 'failed' && <VehicleCard v={data} image={data.wiki?.image ? source.image(tripId, k) : undefined} />}
+      {data && data !== 'failed' && (
+        <VehicleCard v={data} image={data.wiki?.image ? `${source.image(tripId, k)}?t=${encodeURIComponent(data.wiki.title)}` : undefined} />
+      )}
+      {data && data !== 'failed' && !data.demo && source.edit && <VehicleEdit v={data} tripId={tripId} k={k} edit={source.edit} onChange={setData} />}
     </details>
   );
 }
@@ -1539,8 +1562,13 @@ function VehicleCard({ v, image }: { v: VehicleView; image?: string }) {
     <div class="rb-vehicle-card">
       <p class="rb-vehicle-name">
         <strong>{v.name ?? i.t('vehicleUnknown')}</strong>
-        {v.accuracy && <span class={`rb-vehicle-acc acc-${v.accuracy}`}>{i.t(ACC_KEYS[v.accuracy])}</span>}
+        {v.accuracy && (
+          <span class={`rb-vehicle-acc acc-${v.accuracy}`}>
+            {i.t(v.observed ? (v.observed.source === 'photo' ? 'acc_photo' : 'acc_manual') : ACC_KEYS[v.accuracy])}
+          </span>
+        )}
       </p>
+      {(v.observed?.number || v.observed?.tz) && <p>{i.t('vehicleNumber', { n: v.observed.number ?? `Tz ${v.observed.tz}` })}</p>}
       {v.groups?.some((g) => g.tz) && (
         <p class="rb-muted">
           {v.groups
@@ -1656,5 +1684,99 @@ export function Credits({ extra, lang }: { extra?: SourceRef[]; lang?: Lang }) {
         ))}
       </ul>
     </details>
+  );
+}
+
+/** Eigene Angabe: Fahrzeugnummer eintippen oder per Foto bestimmen (nur Bearbeitende, nicht in der Testfahrt) */
+function VehicleEdit({
+  v,
+  tripId,
+  k,
+  edit,
+  onChange,
+}: {
+  v: VehicleView;
+  tripId: string;
+  k: number;
+  edit: NonNullable<VehicleSource['edit']>;
+  onChange: (v: VehicleView) => void;
+}) {
+  const i = useI();
+  const [value, setValue] = useState('');
+  const [busy, setBusy] = useState<false | 'save' | 'photo'>(false);
+  const [msg, setMsg] = useState('');
+  const file = useRef<HTMLInputElement>(null);
+
+  async function run(kind: 'save' | 'photo', f: () => Promise<void>) {
+    setBusy(kind);
+    setMsg('');
+    try {
+      await f();
+    } catch (e) {
+      setMsg(e instanceof JourneyApiError && e.code === 'bad-number' ? i.t('numberBad') : i.t(kind === 'photo' ? 'vehiclePhotoFailed' : 'unavailable'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div class="rb-vehicle-edit">
+      <form
+        class="rb-row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (value.trim())
+            void run('save', async () => {
+              onChange(await edit.set(tripId, k, value));
+              setValue('');
+            });
+        }}
+      >
+        <input
+          type="text"
+          inputMode="text"
+          autoComplete="off"
+          placeholder="423 412"
+          aria-label={i.t('numberLabel')}
+          value={value}
+          onInput={(e) => setValue((e.currentTarget as HTMLInputElement).value)}
+        />
+        <button type="submit" class="rb-btn rb-btn-small" disabled={!!busy || !value.trim()}>
+          {i.t('numberSave')}
+        </button>
+        {v.observed && (
+          <button type="button" class="rb-btn rb-btn-small" disabled={!!busy} onClick={() => void run('save', async () => onChange(await edit.clear(tripId, k)))}>
+            {i.t('numberRemove')}
+          </button>
+        )}
+      </form>
+      <p class="rb-muted">{i.t('numberHint')}</p>
+      {v.canIdentify && (
+        <>
+          <input
+            ref={file}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            hidden
+            onChange={(e) => {
+              const f = (e.currentTarget as HTMLInputElement).files?.[0];
+              (e.currentTarget as HTMLInputElement).value = '';
+              if (!f) return;
+              void run('photo', async () => {
+                const r = await edit.identify(tripId, k, await preparePhoto(f));
+                onChange(r.vehicle);
+                if (!r.saved) setMsg(i.t('photoNone', { reason: r.result?.reason ? ` – ${r.result.reason}` : '' }));
+              });
+            }}
+          />
+          <button type="button" class="rb-btn rb-btn-small" disabled={!!busy} onClick={() => file.current?.click()}>
+            {busy === 'photo' ? i.t('photoBusy') : i.t('photoButton')}
+          </button>
+          <p class="rb-muted">{i.t('vehiclePhotoHint')}</p>
+        </>
+      )}
+      {msg && <p class="rb-late">{msg}</p>}
+    </div>
   );
 }

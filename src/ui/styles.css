@@ -1454,3 +1454,19 @@
 .rb-credits li {
   margin: 2px 0;
 }
+
+.rb-vehicle-edit {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.rb-vehicle-edit p {
+  margin: 0;
+}
+
+.rb-vehicle-edit .rb-row input {
+  flex: 1 1 8em;
+  min-width: 0;
+  width: auto;
+}
