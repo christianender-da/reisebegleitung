@@ -1,10 +1,12 @@
 /**
  * Typisches Fahrzeug je Linie aus Linienlisten (z. B. Wikipedia „Fahrzeuge im Regelbetrieb“) → `TypicalRow` für
- * `guessVehicle`/`typicalTable`. Die RMV-Liste liegt erzeugt bei (`npm run typical:rmv`); einbindende Apps schalten sie
- * ein (`createJourneyService({ vehicle: { typical: TYPICAL_RMV } })`, eigenständige App: `TYPICAL_TABLES="rmv"`).
+ * `guessVehicle`/`typicalTable`. Listen für Rhein-Main und Sachsen-Anhalt liegen erzeugt bei (`npm run typical`);
+ * einbindende Apps schalten sie ein (`createJourneyService({ vehicle: { typical: [...TYPICAL_RMV, ...TYPICAL_ST] } })`,
+ * eigenständige App: `TYPICAL_TABLES="rmv,sachsen-anhalt"`).
  */
 import { LOCOMOTIVES, SERIES, type SeriesInfo, type TypicalRow } from './vehicle.ts';
 import { TYPICAL_RMV_LINES } from './typical-rmv.generated.ts';
+import { TYPICAL_ST_LINES } from './typical-st.generated.ts';
 
 export interface TypicalLine {
   /** Linie wie in der Liste, z. B. „RB 68“ */
@@ -41,26 +43,62 @@ export function typicalFromLines(lines: TypicalLine[], source?: string): Typical
 }
 
 /**
- * Genauer als die Wikipedia-Liste: Baureihe (und damit Foto) je Linie. Quelle jeweils im Kommentar.
- * Schlüssel = Linie wie in der Liste („RB 68“).
+ * Ergänzung zur Wikipedia-Liste: genauere Baureihe, eigener Name und/oder eigenes Foto. Gilt für Zeilen, deren Linie
+ * (`line`, wie in der Liste) und/oder Betreiber-Muster (`operator`, wie im Skript) passen. Quelle jeweils im Kommentar.
  */
-export const RMV_DETAILS: Record<string, { series: string; name: string }> = {
-  // Netz Main-Neckar-Ried („Main-Neckar-Ried-Express“): Twindexx Baureihe 446 seit 12/2017
-  // (Wikipedia „Bahnstrecke Frankfurt am Main–Heidelberg“ und „Bombardier Twindexx Vario“)
-  'RE 60': { series: '446', name: 'Twindexx Vario (Baureihe 446)' },
-  'RB 68': { series: '446', name: 'Twindexx Vario (Baureihe 446)' },
-  'RE 70': { series: '446', name: 'Twindexx Vario (Baureihe 446)' },
-};
+export interface TypicalDetail {
+  line?: string;
+  operator?: string;
+  /** nur, wenn das Hauptfahrzeug laut Liste dieser Artikel ist */
+  wiki?: string;
+  series?: string;
+  name?: string;
+  /** Foto (Dateiname bei Wikimedia Commons) */
+  image?: string;
+}
+
+function withDetails(rows: TypicalRow[], lines: TypicalLine[], details: TypicalDetail[]): TypicalRow[] {
+  return rows.map((row, k) => {
+    const l = lines[k];
+    const d = details.find((x) => (!x.line || x.line === l.line) && (!x.operator || x.operator === l.operatorRegex) && (!x.wiki || x.wiki === l.wiki[0]));
+    if (!d || typeof row.series === 'string') return row;
+    const base = d.series ? (SERIES[d.series] ?? LOCOMOTIVES[d.series]) : undefined;
+    return { ...row, series: { ...row.series, ...base, ...(d.name ? { name: d.name } : {}), ...(d.image ? { image: d.image } : {}), source: row.series.source } };
+  });
+}
+
+/** Rhein-Main: Netz Main-Neckar-Ried („Main-Neckar-Ried-Express“) fährt Twindexx Baureihe 446 seit 12/2017 */
+export const RMV_DETAILS: TypicalDetail[] = ['RE 60', 'RB 68', 'RE 70'].map((line) => ({ line, series: '446', name: 'Twindexx Vario (Baureihe 446)' }));
+// Quelle: Wikipedia „Bahnstrecke Frankfurt am Main–Heidelberg“ und „Bombardier Twindexx Vario“ (Hinweis Christian 2026-12-04)
 
 /** Rhein-Main-Verkehrsverbund (RE/RB/S), aus der Wikipedia-Liste der RMV-Linien, ergänzt um `RMV_DETAILS` */
-export const TYPICAL_RMV: TypicalRow[] = typicalFromLines(TYPICAL_RMV_LINES, 'wikipedia-rmv-linien').map((row, k) => {
-  const d = RMV_DETAILS[TYPICAL_RMV_LINES[k].line];
-  const base = d && (SERIES[d.series] ?? LOCOMOTIVES[d.series]);
-  return base && typeof row.series !== 'string' ? { ...row, series: { ...base, name: d.name, source: row.series.source } } : row;
-});
+export const TYPICAL_RMV: TypicalRow[] = withDetails(typicalFromLines(TYPICAL_RMV_LINES, 'wikipedia-rmv-linien'), TYPICAL_RMV_LINES, RMV_DETAILS);
+
+/**
+ * Sachsen-Anhalt: Fotos in den Farben der Betreiber (geprüft per Bilderbogen 2026-12-04, Nachweis vollständig).
+ * S-Bahn Mitteldeutschland: Talent 2 und Coradia A TER (S11, Baureihe 641) im S-Bahn-Design; Abellio: eigene Talent 2.
+ */
+export const ST_DETAILS: TypicalDetail[] = [
+  { operator: '^DB Regio AG Südost', wiki: 'Bombardier Talent 2', image: 'DB BR 1442 Talent 2 on S3 line, Halle(Salle) Hbf.jpg' },
+  { operator: '^DB Regio AG Südost', wiki: 'Alstom Coradia A TER', image: 'Db-regio-641-011-in-halle-saale-hbf--2025-09-06--picture-by-georgr--cc-by-sa.jpg' },
+  { operator: '^Abellio', wiki: 'Bombardier Talent 2', image: 'Abellio 9442 104.jpg' },
+];
+
+/**
+ * Nicht in der Liste: S5/S5X werden auch von der Länderbahn gefahren (Los 2 „MDSB2025plus“, Siemens Mireo im
+ * S-Bahn-Design) – Wikipedia „S-Bahn Mitteldeutschland“; bei Transitous als „Die Länderbahn GmbH“ (2026-12-04).
+ */
+export const ST_EXTRA_LINES: TypicalLine[] = [{ line: 'S5', lineRegex: '^S\\s?5X?$', operatorRegex: 'Länderbahn', wiki: ['Siemens Mireo'] }];
+const ST_EXTRA_DETAILS: TypicalDetail[] = [{ operator: 'Länderbahn', image: 'J42 611 Bf Leipzig Hbf, 1463 507.jpg' }];
+
+/** Sachsen-Anhalt (u. a. Halle, Merseburg, S-Bahn Mitteldeutschland), aus der Wikipedia-Liste der Eisenbahnlinien */
+export const TYPICAL_ST: TypicalRow[] = [
+  ...withDetails(typicalFromLines(TYPICAL_ST_LINES, 'wikipedia-st-linien'), TYPICAL_ST_LINES, ST_DETAILS),
+  ...withDetails(typicalFromLines(ST_EXTRA_LINES, 'wikipedia-sbahn-mitteldeutschland'), ST_EXTRA_LINES, ST_EXTRA_DETAILS),
+];
 
 /** eingebaute Tabellen für `TYPICAL_TABLES` (eigenständige App), kommagetrennt */
-export const TYPICAL_TABLES: Record<string, TypicalRow[]> = { rmv: TYPICAL_RMV };
+export const TYPICAL_TABLES: Record<string, TypicalRow[]> = { rmv: TYPICAL_RMV, 'sachsen-anhalt': TYPICAL_ST };
 
 export function typicalTablesFrom(names: string | undefined): TypicalRow[] {
   return (names ?? '')

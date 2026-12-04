@@ -87,6 +87,8 @@ export const CURATED_IMAGES: Record<string, string> = {
   'DR-Baureihe 243': '143 837.jpg',
   // P18 und Artikelbild: Schweizer FLIRT; hier: DB-Regio-FLIRT 429 in Frankfurt
   'Stadler Flirt': 'DB 429 616 Frankfurt 2304080903.jpg',
+  // P18 und Artikelbild: ÖBB-Cityjet; hier: Talent 3 von Abellio in Halle (Saale)
+  'Bombardier Talent 3': '20240613 Deutschland BR6442 Talent 3 Abellio ehemals ÖBB Cityjet Bombardier D-BTH Halle Hbf.jpg',
   // P18 und Artikelbild: SBB-KISS; hier: DB-Intercity 2 (Baureihe 4110)
   'Stadler KISS': 'Deutsche Bahn Intercity Stadler KISS Baureihe 4110.jpg',
 };
@@ -426,6 +428,22 @@ export const TYPICAL_SOURCES: SourceRef[] = [
     name: 'Wikipedia – Liste der Eisenbahnlinien im Rhein-Main-Verkehrsverbund',
     url: 'https://de.wikipedia.org/wiki/Liste_der_Eisenbahnlinien_im_Rhein-Main-Verkehrsverbund',
     use: { de: 'Typisches Fahrzeug je Linie', en: 'Typical vehicle per line' },
+    terms: { de: 'CC BY-SA 4.0', en: 'CC BY-SA 4.0' },
+    termsUrl: 'https://creativecommons.org/licenses/by-sa/4.0/deed.de',
+  },
+  {
+    id: 'wikipedia-st-linien',
+    name: 'Wikipedia – Liste der Eisenbahnlinien in Sachsen-Anhalt',
+    url: 'https://de.wikipedia.org/wiki/Liste_der_Eisenbahnlinien_in_Sachsen-Anhalt',
+    use: { de: 'Typisches Fahrzeug je Linie', en: 'Typical vehicle per line' },
+    terms: { de: 'CC BY-SA 4.0', en: 'CC BY-SA 4.0' },
+    termsUrl: 'https://creativecommons.org/licenses/by-sa/4.0/deed.de',
+  },
+  {
+    id: 'wikipedia-sbahn-mitteldeutschland',
+    name: 'Wikipedia – S-Bahn Mitteldeutschland',
+    url: 'https://de.wikipedia.org/wiki/S-Bahn_Mitteldeutschland',
+    use: { de: 'Fahrzeuge der Länderbahn auf S5/S5X', en: 'Länderbahn vehicles on S5/S5X' },
     terms: { de: 'CC BY-SA 4.0', en: 'CC BY-SA 4.0' },
     termsUrl: 'https://creativecommons.org/licenses/by-sa/4.0/deed.de',
   },

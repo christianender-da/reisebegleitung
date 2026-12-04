@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * Nerd-Modus (Reisebegleitung): typisches Fahrzeug je Linie aus der Wikipedia-Liste
- * „Liste der Eisenbahnlinien im Rhein-Main-Verkehrsverbund“ (Spalte „Fahrzeuge im Regelbetrieb“, CC BY-SA 4.0).
+ * Nerd-Modus (Reisebegleitung): typisches Fahrzeug je Linie aus Wikipedia-Linienlisten (Spalte „Fahrzeuge im
+ * Regelbetrieb“, CC BY-SA 4.0): Rhein-Main-Verkehrsverbund und Sachsen-Anhalt (u. a. Halle/Merseburg, S-Bahn Mitteldeutschland).
  *
- *   npm run typical:rmv                           → schreibt src/core/typical-rmv.generated.ts
- *   node scripts/typical-vehicles.mjs --check     → nur anzeigen, nichts schreiben
+ *   npm run typical                                  → schreibt alle src/core/typical-*.generated.ts
+ *   node scripts/typical-vehicles.mjs --table=rmv    → nur eine Liste
+ *   node scripts/typical-vehicles.mjs --check        → nur anzeigen, nichts schreiben
  *
  * Kein Abruf zur Laufzeit: Ergebnis per PR einchecken (Diff zeigt Betreiber-/Fahrzeugwechsel), z. B. nach jedem
  * Fahrplanwechsel. Fahrzeuge kommen als verlinkte Artikel (Titel über die Wikipedia-API aufgelöst: Weiterleitungen →
@@ -13,13 +14,26 @@
  */
 import { writeFileSync } from 'node:fs';
 
-const PAGE = 'Liste der Eisenbahnlinien im Rhein-Main-Verkehrsverbund';
 const UA = 'reisebegleitung/typical-vehicles (+https://github.com/christianender-da/reisebegleitung)';
-const OUT = new URL('../src/core/typical-rmv.generated.ts', import.meta.url);
+/** Listen: Seite, Ausgabedatei, Name der Konstanten, S-Bahn-Abschnitte (Betreiber steht dort nur als „DB Regio“) */
+const TABLES = {
+  rmv: { page: 'Liste der Eisenbahnlinien im Rhein-Main-Verkehrsverbund', out: 'typical-rmv.generated.ts', name: 'RMV', sbahn: { 'S-Bahn Rhein-Main': 'S-Bahn Rhein-Main' } },
+  'sachsen-anhalt': { page: 'Liste der Eisenbahnlinien in Sachsen-Anhalt', out: 'typical-st.generated.ts', name: 'ST', sbahn: {} },
+};
 const API = 'https://de.wikipedia.org/w/api.php';
 
-/** Betreiber laut Wikipedia → Muster für `agencyName` bei Transitous (geprüft an Abfahrten Darmstadt/Frankfurt Hbf, 2026-12-04) */
+/**
+ * Betreiber laut Wikipedia → Muster für `agencyName` bei Transitous (geprüft an Abfahrten Darmstadt/Frankfurt Hbf und
+ * Halle (Saale)/Merseburg Hbf, 2026-12-04)
+ */
 const OPERATORS = [
+  [/^abellio/i, '^Abellio'],
+  [/^DB Regio Südost/, '^DB Regio AG Südost'],
+  [/^DB Regio Nordost/, '^DB Regio AG Nordost'],
+  [/^Erfurter Bahn/i, 'Erfurter Bahn'],
+  [/^HANS/, 'HANS'],
+  [/^ODEG/, 'ODEG|Ostdeutsche Eisenbahn'],
+  [/Länderbahn/, 'Länderbahn'],
   [/^DB Regio Mitte/, '^DB Regio AG Mitte'],
   [/^DB Regio Bayern/, '^DB Regio AG Bayern'],
   [/^DB RegioNetz Westfrankenbahn/, 'Westfrankenbahn|^DB Regio AG Bayern'],
@@ -31,8 +45,6 @@ const OPERATORS = [
   [/^Regionalverkehre Start/, 'Start'],
   [/^trans regio/i, 'trans regio'],
 ];
-/** S-Bahn-Tabelle: Betreiber steht nur als „DB Regio“ */
-const SBAHN = { 'S-Bahn Rhein-Main': 'S-Bahn Rhein-Main' };
 /** Wagen statt Triebfahrzeug: nicht als Fahrzeug, sondern als Zusatz „mit Doppelstockwagen“ */
 const COACHES = /Doppelstockwagen|n-Wagen|Reisezugwagen|Steuerwagen/i;
 
@@ -64,7 +76,10 @@ function parse(wikitext) {
     for (const table of part.match(/\{\|[\s\S]*?\n\|\}/g) ?? []) {
       if (!/Fahrzeuge im/.test(table)) continue;
       for (const row of table.split('\n|-').slice(1)) {
-        const cells = ('\n' + row.trim()).split(/\n\|(?!\})/).filter((c) => c.trim() && !c.trim().startsWith('!'));
+        const cells = ('\n' + row.trim())
+          .split(/\n\|(?!\})|\|\|/)
+          .map((c) => c.replace(/^\s*(?:(?:style|rowspan|colspan|align|bgcolor)="[^"]*"\s*)+\|(?!\|)/, ''))
+          .filter((c) => c.trim() && !c.trim().startsWith('!'));
         if (cells.length < 5) continue;
         // Linien-Vorlage, z. B. {{ÖPNV RMV Linie|RE|60}}, {{ÖPNV Frankfurt|S1}}, {{S-Bahn RheinNeckar|6}}
         const tpl = cells[0].match(/\{\{([^|}]+)\|([^}]*)\}\}/);
@@ -107,48 +122,54 @@ function lineRegex(line) {
   return m ? `^${m[1]}\\s?${m[2]}$` : null;
 }
 
-const rev = await api({ action: 'query', titles: PAGE, prop: 'revisions', rvprop: 'ids|timestamp' });
-const r0 = rev.query.pages[0].revisions[0];
-const raw = await fetch(`https://de.wikipedia.org/w/index.php?title=${encodeURIComponent(PAGE.replace(/ /g, '_'))}&action=raw&oldid=${r0.revid}`, { headers: { 'User-Agent': UA } }).then((r) => r.text());
-const rows = parse(raw);
-const titles = await resolveTitles(rows.flatMap((r) => r.vehicles));
+async function build(key, cfg) {
+  const rev = await api({ action: 'query', titles: cfg.page, prop: 'revisions', rvprop: 'ids|timestamp' });
+  const r0 = rev.query.pages[0].revisions[0];
+  const raw = await fetch(`https://de.wikipedia.org/w/index.php?title=${encodeURIComponent(cfg.page.replace(/ /g, '_'))}&action=raw&oldid=${r0.revid}`, { headers: { 'User-Agent': UA } }).then((r) => r.text());
+  const rows = parse(raw);
+  const titles = await resolveTitles(rows.flatMap((r) => r.vehicles));
 
-const result = [];
-const skipped = [];
-for (const r of rows) {
-  const line = lineRegex(r.line);
-  const sbahn = Object.entries(SBAHN).find(([k]) => r.section.includes(k));
-  const op = sbahn ? sbahn[1] : OPERATORS.find(([re]) => re.test(r.operator))?.[1];
-  const vehicles = r.vehicles.filter((v) => !COACHES.test(v)).map((v) => titles.get(v)).filter(Boolean);
-  const coaches = r.vehicles.some((v) => COACHES.test(v));
-  if (!line || !op || !vehicles.length) {
-    skipped.push(`${r.line} (${r.operator}): ${!line ? 'Linie unklar' : !op ? 'Betreiber unbekannt' : 'kein Fahrzeug-Artikel'}`);
-    continue;
+  const result = [];
+  const skipped = [];
+  for (const r of rows) {
+    const line = lineRegex(r.line);
+    const sbahn = Object.entries(cfg.sbahn).find(([k]) => r.section.includes(k));
+    const op = sbahn ? sbahn[1] : OPERATORS.find(([re]) => re.test(r.operator))?.[1];
+    const vehicles = r.vehicles.filter((v) => !COACHES.test(v)).map((v) => titles.get(v)).filter(Boolean);
+    const coaches = r.vehicles.some((v) => COACHES.test(v));
+    if (!line || !op || !vehicles.length) {
+      skipped.push(`${r.line} (${r.operator}): ${!line ? 'Linie unklar' : !op ? 'Betreiber unbekannt' : 'kein Fahrzeug-Artikel'}`);
+      continue;
+    }
+    result.push({ line: r.line, lineRegex: line, operatorRegex: op, wiki: [...new Set(vehicles)], coaches });
   }
-  result.push({ line: r.line, lineRegex: line, operatorRegex: op, wiki: [...new Set(vehicles)], coaches });
-}
 
-const lines = result.map((x) => `  { line: ${JSON.stringify(x.line)}, lineRegex: ${JSON.stringify(x.lineRegex)}, operatorRegex: ${JSON.stringify(x.operatorRegex)}, wiki: ${JSON.stringify(x.wiki)}${x.coaches ? ', coaches: true' : ''} },`);
-const ts = `// ERZEUGT von scripts/typical-vehicles.mjs (npm run typical:rmv) – nicht von Hand ändern, Skript erneut ausführen.
-// Quelle: Wikipedia „${PAGE}“, Revision ${r0.revid} (${r0.timestamp}), Lizenz CC BY-SA 4.0.
+  const lines = result.map((x) => `  { line: ${JSON.stringify(x.line)}, lineRegex: ${JSON.stringify(x.lineRegex)}, operatorRegex: ${JSON.stringify(x.operatorRegex)}, wiki: ${JSON.stringify(x.wiki)}${x.coaches ? ', coaches: true' : ''} },`);
+  const ts = `// ERZEUGT von scripts/typical-vehicles.mjs (npm run typical) – nicht von Hand ändern, Skript erneut ausführen.
+// Quelle: Wikipedia „${cfg.page}“, Revision ${r0.revid} (${r0.timestamp}), Lizenz CC BY-SA 4.0.
 
 import type { TypicalLine } from './typical.ts';
 
-export const TYPICAL_RMV_SOURCE = {
-  title: ${JSON.stringify(PAGE)},
-  url: ${JSON.stringify(`https://de.wikipedia.org/w/index.php?title=${encodeURIComponent(PAGE.replace(/ /g, '_'))}&oldid=${r0.revid}`)},
+export const TYPICAL_${cfg.name}_SOURCE = {
+  title: ${JSON.stringify(cfg.page)},
+  url: ${JSON.stringify(`https://de.wikipedia.org/w/index.php?title=${encodeURIComponent(cfg.page.replace(/ /g, '_'))}&oldid=${r0.revid}`)},
   revision: ${r0.revid},
   timestamp: ${JSON.stringify(r0.timestamp)},
 };
 
-export const TYPICAL_RMV_LINES: TypicalLine[] = [
+export const TYPICAL_${cfg.name}_LINES: TypicalLine[] = [
 ${lines.join('\n')}
 ];
 `;
-console.log(`${result.length} Linien übernommen, ${skipped.length} übersprungen (Revision ${r0.revid}, ${r0.timestamp})`);
-for (const s of skipped) console.log(`  übersprungen: ${s}`);
-if (process.argv.includes('--check')) console.log(ts);
-else {
-  writeFileSync(OUT, ts);
-  console.log(`geschrieben: ${OUT.pathname}`);
+  console.log(`${key}: ${result.length} Linien übernommen, ${skipped.length} übersprungen (Revision ${r0.revid}, ${r0.timestamp})`);
+  for (const s of skipped) console.log(`  übersprungen: ${s}`);
+  if (process.argv.includes('--check')) console.log(ts);
+  else {
+    const out = new URL(`../src/core/${cfg.out}`, import.meta.url);
+    writeFileSync(out, ts);
+    console.log(`geschrieben: ${out.pathname}`);
+  }
 }
+
+const only = process.argv.find((a) => a.startsWith('--table='))?.slice(8);
+for (const [key, cfg] of Object.entries(TABLES)) if (!only || only === key) await build(key, cfg);
