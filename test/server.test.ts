@@ -758,3 +758,24 @@ test('Nerd-Modus: nur Zuggattung → Text ohne Foto (Bild zum Gattungs-Artikel z
   assert.ok(typ.wiki?.image);
   assert.equal((await service.vehicleImage('w1', 'trip1', 0)).status, 200);
 });
+
+test('Fahrzeug zu einer Linie ohne Reise (Abfahrtstafel): typisch, Gattung ohne Foto, Eingaben geprüft', async () => {
+  const { service } = nerdSetup({ typical: [{ line: /^S\s?6$/, operator: /S-Bahn Rhein-Main/, series: { id: '412', name: 'ICE 4', wiki: 'ICE 4' } }] });
+  const v = await service.vehicleForLine({ line: 'S6', operator: 'DB Regio AG S-Bahn Rhein-Main', mode: 'suburban' });
+  assert.equal(v.leg, -1);
+  assert.equal(v.accuracy, 'typical');
+  assert.equal(v.wiki?.title, 'ICE 4');
+  assert.ok(v.wiki?.image);
+  assert.equal((await service.vehicleImageForLine({ line: 'S6', operator: 'DB Regio AG S-Bahn Rhein-Main', mode: 'suburban' })).status, 200);
+  // anderer Betreiber → nur Gattung, ohne Foto
+  const p = await service.vehicleForLine({ line: 'S6', operator: 'Irgendwer', mode: 'suburban' });
+  assert.equal(p.accuracy, 'product');
+  assert.equal(p.wiki?.image, undefined);
+  assert.equal((await service.vehicleImageForLine({ line: 'S6', operator: 'Irgendwer', mode: 'suburban' })).status, 404);
+  // falsche Eingaben
+  for (const bad of [{ line: '', mode: 'regional' }, { line: 'x'.repeat(30), mode: 'regional' }, { line: 'S6', mode: 'rakete' }])
+    await assert.rejects(service.vehicleForLine(bad as never), /not-found/);
+  assert.equal((await service.vehicleImageForLine({ line: '', mode: 'regional' } as never)).status, 404);
+  // Nerd-Modus aus
+  await assert.rejects(nerdSetup(false).service.vehicleForLine({ line: 'S6', mode: 'suburban' }), /not-found/);
+});

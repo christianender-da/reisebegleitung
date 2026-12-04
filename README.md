@@ -222,6 +222,11 @@ exakt, sonst Baureihe nur bei sicherer Erkennung. `vehicle.onObserved` meldet je
 Baureihe, Nummer – ohne Foto), z. B. um eine „typisch“-Tabelle zu verbessern. Gespeichert wird die Angabe je Abschnitt in
 `journey_prefs` (keine Migration). Schnittstelle: `PUT`/`DELETE /trips/<id>/legs/<k>/vehicle`, `POST …/vehicle/photo`.
 
+**Ohne Reise (ab 0.12.0-beta.1), z. B. für eine Abfahrtstafel:** `service.vehicleForLine({ line, operator, mode })`
+(Tabelle „typisch“ bzw. Gattung + Steckbrief, `leg: -1`) und `service.vehicleImageForLine(…)` (Foto-Durchreiche); in
+der Oberfläche `<VehiclePanel load={…} imageUrl={…} lang="de" />` (lädt beim Anzeigen; `load` bitte stabil halten, z. B.
+`useCallback`).
+
 Last: Abrufe nur beim Aufklappen (nie im Minuten-Cron), Steckbrief 7 Tage und Fotos 30 Tage im Cache.
 
 **Wagenreihung:** Es gibt keine frei nutzbare Quelle. Die inoffizielle bahn.de-Schnittstelle lehnte im Spike (2026-12-04)

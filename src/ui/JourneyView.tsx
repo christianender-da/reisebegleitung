@@ -1780,3 +1780,38 @@ function VehicleEdit({
     </div>
   );
 }
+
+export interface VehiclePanelProps {
+  /** lädt die Fahrzeug-Anzeige (z. B. GET …/vehicle?line=…) */
+  load: () => Promise<VehicleView>;
+  /** Adresse des Fotos (wird nur genutzt, wenn die Anzeige ein Foto hat) */
+  imageUrl: string;
+  lang?: Lang;
+}
+
+/**
+ * Fahrzeug-Karte für andere Ansichten (z. B. Abfahrtstafel): lädt beim ersten Anzeigen, zeigt Fahrzeug, Kennzeichnung,
+ * Foto mit Nachweis, Steckbrief und Quellen – wie im Nerd-Modus der Reisebegleitung.
+ */
+export function VehiclePanel({ load, imageUrl, lang = 'de' }: VehiclePanelProps) {
+  const ctx = useMemo(() => ({ api: noApi, i: i18n(lang), shareUrl: defaultShareUrl }), [lang]);
+  const [data, setData] = useState<VehicleView | null | 'failed'>(null);
+  useEffect(() => {
+    let alive = true;
+    load()
+      .then((v) => alive && setData(v))
+      .catch(() => alive && setData('failed'));
+    return () => {
+      alive = false;
+    };
+  }, [load]);
+  return (
+    <Ctx.Provider value={ctx}>
+      <div class="rb-root rb-vehicle-panel rb-small">
+        {!data && <p class="rb-muted">{ctx.i.t('loading')}</p>}
+        {data === 'failed' && <p class="rb-muted">{ctx.i.t('vehicleFailed')}</p>}
+        {data && data !== 'failed' && <VehicleCard v={data} image={data.wiki?.image ? `${imageUrl}${imageUrl.includes('?') ? '&' : '?'}t=${encodeURIComponent(data.wiki.title)}` : undefined} />}
+      </div>
+    </Ctx.Provider>
+  );
+}
