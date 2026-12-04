@@ -28,7 +28,10 @@ export interface SequenceQuery {
   eva: string;
   /** geplante Abfahrt am Bahnhof, ISO */
   departure: string;
-  /** Betreiber (bahn.de `administrationId`), Standard „80“ (DB Fernverkehr) – für Regionalzüge per Spike klären */
+  /**
+   * Betreiber (bahn.de `administrationId`), Standard „80“ (DB Fernverkehr). Vermutung aus dem Spike 2026-12-04: entspricht
+   * IRIS `tl.o` (DB Fernverkehr „80“, Regio z. B. „800528“, „8005KG“, HLB „K4RB“) – wegen 403 bei bahn.de unbestätigt.
+   */
   administrationId?: string;
 }
 
@@ -85,13 +88,29 @@ export function sequenceHeaders(userAgent: string): Record<string, string> {
   };
 }
 
-/** Erlaubte Bildadressen für die Durchreiche */
+/** Hosts der Commons-Bilder (seit 2026 liefert die API Vorschaubilder von thumb.wikimedia.org) */
+const WIKIMEDIA_IMAGE_HOSTS = new Set(['upload.wikimedia.org', 'thumb.wikimedia.org']);
+
+/** Erlaubte Bildadressen für die Durchreiche (ohne Parameter, siehe `cleanThumbUrl`) */
 export function isWikimediaThumb(url: string): boolean {
   try {
     const u = new URL(url);
-    return u.protocol === 'https:' && u.hostname === 'upload.wikimedia.org' && /^\/wikipedia\/commons\//.test(u.pathname) && !u.search;
+    return u.protocol === 'https:' && WIKIMEDIA_IMAGE_HOSTS.has(u.hostname) && /^\/wikipedia\/commons\//.test(u.pathname) && !u.search && !u.hash;
   } catch {
     return false;
+  }
+}
+
+/** Vorschaubild-Adresse aus der Commons-API ohne Tracking-Parameter (`?utm_source=…`); ungültig → undefined */
+export function cleanThumbUrl(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const u = new URL(url);
+    u.search = '';
+    u.hash = '';
+    return isWikimediaThumb(u.toString()) ? u.toString() : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -150,7 +169,8 @@ export function createVehicleLookup(opts: VehicleOptions) {
       query?: { pages?: { imageinfo?: { thumburl?: string; thumbwidth?: number; thumbheight?: number; descriptionurl?: string; extmetadata?: Record<string, { value?: string }> }[] }[] };
     } | null;
     const info = data?.query?.pages?.[0]?.imageinfo?.[0];
-    if (!info?.thumburl || !isWikimediaThumb(info.thumburl)) return undefined;
+    const src = cleanThumbUrl(info?.thumburl);
+    if (!info || !src) return undefined;
     const meta = info.extmetadata ?? {};
     const artist = htmlToCredit(meta.Artist?.value);
     const credit: Partial<ImageCredit> = {
@@ -161,7 +181,7 @@ export function createVehicleLookup(opts: VehicleOptions) {
       fileUrl: info.descriptionurl,
     };
     if (!creditComplete(credit)) return undefined;
-    return { src: info.thumburl, width: info.thumbwidth, height: info.thumbheight, credit };
+    return { src, width: info.thumbwidth, height: info.thumbheight, credit };
   }
 
   /** Bild aus Wikidata (P18) – das Lead-Bild eines Artikels zeigt nicht immer das Fahrzeug */

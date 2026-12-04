@@ -186,10 +186,14 @@ Fahrzeug, geschätzte Position und Steckbrief zu einem Abschnitt – Bausteine, 
 - `reisebegleitung/server`: `createVehicleLookup({ userAgent, cache, fetchSequence? })` mit `coachSequence()` (Wagenreihung von
   bahn.de, inoffiziell, nur am Reisetag; bei Ablehnung `SequenceBlocked`, Abruf über `fetchSequence` austauschbar),
   `wiki()` (Wikipedia-Steckbrief, Bild aus Wikidata `P18`, Urheber und Lizenz aus Wikimedia Commons – **ohne vollständigen
-  Nachweis kein Bild**) und `image()` (Durchreiche nur für Vorschaubilder von `upload.wikimedia.org`, damit Betrachter nichts
-  direkt von Dritten laden).
+  Nachweis kein Bild**) und `image()` (Durchreiche nur für Commons-Vorschaubilder von `upload.wikimedia.org` bzw.
+  `thumb.wikimedia.org`, damit Betrachter nichts direkt von Dritten laden).
 
 Nur auf Anfrage abrufen (Aufklappen), nicht im Minuten-Cron.
+
+Stand Spike 2026-12-04: Wikipedia, Wikidata und Commons mit echten Antworten geprüft (`test/fixtures/vehicle/`). Die
+Wagenreihung von bahn.de lehnte Anfragen eines Heimanschlusses mit 403 `OPS_BLOCKED` ab (Bot-Schutz) – ohne Wagenreihung
+bleibt es bei „typisch“ bzw. der Gattung.
 
 ## App-Icon
 

@@ -2,8 +2,9 @@
  * Nerd-Modus: Fahrzeug (Baureihe, Triebzug), geschätzte Position, Steckbrief und Quellen.
  *
  * Nur reine Funktionen ohne Netz. Abrufe (Wagenreihung, Wikipedia/Wikidata/Commons) stehen in `server/vehicle.ts`.
- * Stand 2026-12-04: Antwortformat der Wagenreihung nach öffentlicher Doku nachgebaut, noch nicht mit echten Antworten
- * geprüft – Baureihen-Erkennung bewusst tolerant (siehe `seriesFromUic`).
+ * Stand 2026-12-04: Wikipedia/Wikidata/Commons mit echten Antworten geprüft (test/fixtures/). Die Wagenreihung von
+ * bahn.de antwortete im Spike vom Pi aus nur mit 403 `OPS_BLOCKED` – ihr Antwortformat ist weiter nach öffentlicher Doku
+ * nachgebaut, die Baureihen-Erkennung deshalb bewusst tolerant (siehe `seriesFromUic`).
  */
 import { allStops, arrTime, depTime, ms } from './journey.ts';
 import type { Leg, Stopover } from './types.ts';
@@ -24,7 +25,8 @@ export interface SeriesInfo {
 
 /**
  * Bekannte Baureihen → Anzeigename und Wikipedia-Artikel (de).
- * Titel bitte beim ersten echten Abruf prüfen (Spike); fehlt ein Titel, gibt es nur den Namen ohne Steckbrief.
+ * Titel am 2026-12-04 gegen de.wikipedia geprüft (keine Begriffsklärung, keine Weiterleitung); fehlt ein Titel, gibt es
+ * nur den Namen ohne Steckbrief.
  */
 export const SERIES: Record<string, SeriesInfo> = Object.fromEntries(
   (
@@ -34,13 +36,13 @@ export const SERIES: Record<string, SeriesInfo> = Object.fromEntries(
       ['403', 'ICE 3', 'ICE 3'],
       ['406', 'ICE 3M', 'ICE 3'],
       ['407', 'ICE 3 (Velaro D)', 'DB-Baureihe 407'],
-      ['408', 'ICE 3neo', 'ICE 3neo'],
+      ['408', 'ICE 3neo', 'DB-Baureihe 408'],
       ['411', 'ICE T (7-teilig)', 'ICE T'],
       ['415', 'ICE T (5-teilig)', 'ICE T'],
       ['412', 'ICE 4', 'ICE 4'],
       ['4110', 'IC2 (Stadler KISS)', 'Stadler KISS'],
       ['423', 'S-Bahn-Triebzug 423', 'DB-Baureihe 423'],
-      ['425', 'Regionaltriebzug 425', 'DB-Baureihe 425'],
+      ['425', 'Regionaltriebzug 425', 'DB-Baureihe 425 (1999)'],
       ['430', 'S-Bahn-Triebzug 430', 'DB-Baureihe 430'],
       ['440', 'Coradia Continental', 'Alstom Coradia Continental'],
       ['1440', 'Coradia Continental', 'Alstom Coradia Continental'],
@@ -59,8 +61,8 @@ export const SERIES: Record<string, SeriesInfo> = Object.fromEntries(
       ['648', 'Coradia LINT 41', 'Alstom Coradia LINT'],
       ['643', 'Talent', 'Bombardier Talent'],
       ['644', 'Talent', 'Bombardier Talent'],
-      ['612', 'RegioSwinger', 'DB-Baureihe 612'],
-      ['650', 'Regio-Shuttle RS1', 'Stadler Regio-Shuttle RS1'],
+      ['612', 'RegioSwinger', 'DB-Baureihe 612 (1998)'],
+      ['650', 'Regio-Shuttle RS1', 'Stadler Regio-Shuttle RS 1'],
     ] as [string, string, string][]
   ).map(([id, name, wiki]) => [id, { id, name, wiki }]),
 );
@@ -71,11 +73,11 @@ export const LOCOMOTIVES: Record<string, SeriesInfo> = Object.fromEntries(
     [
       ['101', 'Lok 101', 'DB-Baureihe 101'],
       ['111', 'Lok 111', 'DB-Baureihe 111'],
-      ['146', 'Lok 146 (TRAXX)', 'DB-Baureihe 146'],
-      ['147', 'Lok 147 (TRAXX AC3)', 'DB-Baureihe 147'],
+      ['146', 'Lok 146 (TRAXX)', 'Bombardier Traxx'],
+      ['147', 'Lok 147 (TRAXX AC3)', 'Bombardier Traxx'],
       ['193', 'Vectron', 'Siemens Vectron'],
       ['218', 'Lok 218', 'DB-Baureihe 218'],
-      ['245', 'TRAXX DE ME', 'DB-Baureihe 245'],
+      ['245', 'TRAXX DE ME', 'Bombardier Traxx'],
     ] as [string, string, string][]
   ).map(([id, name, wiki]) => [id, { id, name, wiki, locomotive: true }]),
 );
@@ -159,7 +161,7 @@ function firstSeries(list: RawVehicle[], table: Record<string, SeriesInfo>): Ser
 export const PRODUCTS: { match: RegExp; name: string; wiki: string }[] = [
   { match: /^ICE\b/i, name: 'Intercity-Express', wiki: 'Intercity-Express' },
   { match: /^(IC|EC)\b/i, name: 'Intercity/Eurocity', wiki: 'Intercity (Deutschland)' },
-  { match: /^RE\b/i, name: 'Regional-Express', wiki: 'Regional-Express' },
+  { match: /^RE\b/i, name: 'Regional-Express', wiki: 'Regionalexpress' },
   { match: /^RB\b/i, name: 'Regionalbahn', wiki: 'Regionalbahn' },
   { match: /^S\s?\d/i, name: 'S-Bahn', wiki: 'S-Bahn' },
 ];
@@ -264,7 +266,8 @@ export function creditComplete(c: Partial<ImageCredit> | undefined): c is ImageC
 /** HTML aus Commons-Metadaten (`extmetadata.Artist`) → Text + erster Link */
 export function htmlToCredit(html: string | undefined): { text?: string; url?: string } {
   if (!html) return {};
-  const href = html.match(/href="([^"]+)"/i)?.[1];
+  const raw = html.match(/href="([^"]+)"/i)?.[1];
+  const href = raw ? decodeEntities(raw) : undefined;
   const text = decodeEntities(html.replace(/<[^>]*>/g, ' '))
     .replace(/\s+/g, ' ')
     .trim();

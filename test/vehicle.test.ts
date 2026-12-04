@@ -1,21 +1,26 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   creditComplete,
   estimatePosition,
   guessVehicle,
   htmlToCredit,
+  LOCOMOTIVES,
   parseVehicleSequence,
+  PRODUCTS,
+  SERIES,
   seriesFromUic,
   vehicleSources,
 } from '../src/core/vehicle.ts';
-import { createVehicleLookup, isWikimediaThumb, SequenceBlocked, sequenceUrl, validSequenceQuery } from '../src/server/vehicle.ts';
+import { cleanThumbUrl, createVehicleLookup, isWikimediaThumb, SequenceBlocked, sequenceUrl, validSequenceQuery } from '../src/server/vehicle.ts';
 import type { CacheLike } from '../src/server/store.ts';
 import type { Leg } from '../src/core/types.ts';
 
 /*
- * Antworten unten sind nach öffentlicher Doku NACHGEBAUT (Stand 2026-12-04), nicht mitgeschnitten.
- * Beim Spike durch echte Antworten (test/fixtures/) ersetzen.
+ * Wagenreihung: weiter nach öffentlicher Doku NACHGEBAUT – im Spike 2026-12-04 antwortete bahn.de vom Pi aus nur mit
+ * 403 `OPS_BLOCKED` (test/fixtures/vehicle/bahn-wagenreihung-403-ops-blocked.json). Wikipedia/Wikidata/Commons: echte
+ * Antworten aus dem Spike unter test/fixtures/vehicle/ (gekürzt).
  */
 const SEQUENCE = {
   departurePlatform: '9',
@@ -162,6 +167,14 @@ test('Bild-Durchreiche nur für Commons-Vorschaubilder', () => {
   assert.equal(isWikimediaThumb('https://upload.wikimedia.org.evil.example/wikipedia/commons/x.jpg'), false);
   assert.equal(isWikimediaThumb('http://upload.wikimedia.org/wikipedia/commons/x.jpg'), false);
   assert.equal(isWikimediaThumb('https://example.org/x.jpg'), false);
+  assert.equal(isWikimediaThumb('https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/X.jpg/960px-X.jpg'), true);
+  assert.equal(isWikimediaThumb('https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/X.jpg/960px-X.jpg?utm_source=x'), false);
+  assert.equal(
+    cleanThumbUrl('https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/X.jpg/960px-X.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo'),
+    'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/X.jpg/960px-X.jpg',
+  );
+  assert.equal(cleanThumbUrl('https://example.org/x.jpg?a=1'), undefined);
+  assert.equal(cleanThumbUrl('kaputt'), undefined);
 });
 
 function memCache(): CacheLike & { size: () => number } {
@@ -176,6 +189,8 @@ function memCache(): CacheLike & { size: () => number } {
     size: () => m.size,
   };
 }
+
+const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/vehicle/${name}`, import.meta.url), 'utf8'));
 
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
 
@@ -197,7 +212,8 @@ test('Lookup: Wagenreihung direkt, gecacht; 403 → SequenceBlocked; eigener Abr
   assert.equal((await lookup.coachSequence(q))[0].tz, '9004');
   assert.equal(calls, 1);
 
-  const blocked = createVehicleLookup({ userAgent: 't', cache: null, fetch: (async () => new Response('', { status: 403 })) as unknown as typeof fetch });
+  // echte Antwort aus dem Spike (Bot-Schutz)
+  const blocked = createVehicleLookup({ userAgent: 't', cache: null, fetch: (async () => json(fixture('bahn-wagenreihung-403-ops-blocked.json'), 403)) as unknown as typeof fetch });
   await assert.rejects(blocked.coachSequence(q), SequenceBlocked);
 
   const viaOwn = createVehicleLookup({ userAgent: 't', cache: null, fetchSequence: async () => IC2, fetch: (async () => assert.fail('kein direkter Abruf')) as typeof fetch });
@@ -205,45 +221,41 @@ test('Lookup: Wagenreihung direkt, gecacht; 403 → SequenceBlocked; eigener Abr
   assert.deepEqual(await viaOwn.coachSequence({ ...q, eva: 'x' }), []);
 });
 
-test('Lookup: Steckbrief mit Bild aus Wikidata P18 und Nachweis aus Commons', async () => {
-  const seen: string[] = [];
-  const thumb = 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/ICE_4.jpg/640px-ICE_4.jpg';
-  const fake = (async (input: string) => {
+/** Echte Antworten (Spike 2026-12-04, gekürzt): Wikipedia-Summary, Wikidata P18, Commons imageinfo */
+function wikiFetch(commons: string, seen: string[] = []) {
+  return (async (input: string) => {
     const url = String(input);
     seen.push(new URL(url).hostname);
-    if (url.includes('/page/summary/ICE_4'))
-      return json({ type: 'standard', title: 'ICE 4', extract: 'Der ICE 4 ist …', description: 'Hochgeschwindigkeitszug', wikibase_item: 'Q123', content_urls: { desktop: { page: 'https://de.wikipedia.org/wiki/ICE_4' } } });
-    if (url.includes('Special:EntityData/Q123.json')) return json({ entities: { Q123: { claims: { P18: [{ mainsnak: { datavalue: { value: 'ICE 4.jpg' } } }] } } } });
-    if (url.startsWith('https://commons.wikimedia.org/w/api.php'))
-      return json({
-        query: {
-          pages: [
-            {
-              imageinfo: [
-                {
-                  thumburl: thumb,
-                  thumbwidth: 640,
-                  thumbheight: 427,
-                  descriptionurl: 'https://commons.wikimedia.org/wiki/File:ICE_4.jpg',
-                  extmetadata: {
-                    Artist: { value: '<a href="//commons.wikimedia.org/wiki/User:Foo">Foo</a>' },
-                    LicenseShortName: { value: 'CC BY-SA 4.0' },
-                    LicenseUrl: { value: 'https://creativecommons.org/licenses/by-sa/4.0' },
-                  },
-                },
-              ],
-            },
-          ],
-        },
-      });
+    if (url.includes('/page/summary/ICE_4')) return json(fixture('wiki-summary-ice-4.json'));
+    if (url.includes('/page/summary/DB-Baureihe_425')) return json(fixture('wiki-summary-baureihe-425-begriffsklaerung.json'));
+    if (url.includes('Special:EntityData/Q324870.json')) return json(fixture('wikidata-Q324870-p18.json'));
+    if (url.startsWith('https://commons.wikimedia.org/w/api.php')) {
+      assert.equal(new URL(url).searchParams.get('titles'), 'File:ICE 4 Berlin Südkreuz (20171004 144102).jpg');
+      return json(fixture(commons));
+    }
     return json({}, 404);
   }) as unknown as typeof fetch;
-  const lookup = createVehicleLookup({ userAgent: 't', cache: memCache(), fetch: fake });
+}
+
+test('Lookup: Steckbrief mit Bild aus Wikidata P18 und Nachweis aus Commons (echte Antworten)', async () => {
+  const seen: string[] = [];
+  const lookup = createVehicleLookup({ userAgent: 't', cache: memCache(), fetch: wikiFetch('commons-ice-4.json', seen) });
   const w = await lookup.wiki('ICE 4');
   assert.equal(w?.title, 'ICE 4');
-  assert.equal(w?.image?.src, thumb);
-  assert.equal(w?.image?.credit.author, 'Foo');
+  assert.equal(w?.wikidata, 'Q324870');
+  assert.equal(w?.url, 'https://de.wikipedia.org/wiki/ICE_4');
+  assert.match(w?.extract ?? '', /ICE 4/);
+  // thumb.wikimedia.org, ohne utm-Parameter
+  assert.equal(
+    w?.image?.src,
+    'https://thumb.wikimedia.org/wikipedia/commons/thumb/6/64/ICE_4_Berlin_S%C3%BCdkreuz_%2820171004_144102%29.jpg/960px-ICE_4_Berlin_S%C3%BCdkreuz_%2820171004_144102%29.jpg',
+  );
+  assert.equal(w?.image?.credit.author, 'DeffiSK');
+  // &amp; im Link aufgelöst
+  assert.equal(w?.image?.credit.authorUrl, 'https://commons.wikimedia.org/w/index.php?title=User:DeffiSK&action=edit&redlink=1');
   assert.equal(w?.image?.credit.license, 'CC BY-SA 4.0');
+  assert.equal(w?.image?.credit.licenseUrl, 'https://creativecommons.org/licenses/by-sa/4.0');
+  assert.equal(w?.image?.credit.fileUrl, 'https://commons.wikimedia.org/wiki/File:ICE_4_Berlin_S%C3%BCdkreuz_(20171004_144102).jpg');
   assert.deepEqual(
     vehicleSources({ guess: { accuracy: 'exact' }, wiki: w! }).map((s) => s.id),
     ['transitous', 'db-wagenreihung', 'wikipedia', 'wikidata', 'commons'],
@@ -253,6 +265,28 @@ test('Lookup: Steckbrief mit Bild aus Wikidata P18 und Nachweis aus Commons', as
   await lookup.wiki('ICE 4');
   assert.equal(seen.length, n);
   assert.equal(await lookup.wiki('Gibt es nicht'), null);
+  // Begriffsklärung → kein Steckbrief
+  assert.equal(await lookup.wiki('DB-Baureihe 425'), null);
+});
+
+test('Lookup: gemeinfreies Bild ohne Lizenz-Link, verschachtelter Urheber (echte Antworten)', async () => {
+  const pd = await createVehicleLookup({ userAgent: 't', cache: null, fetch: wikiFetch('commons-ice-t-gemeinfrei.json') }).wiki('ICE 4');
+  assert.equal(pd?.image?.credit.license, 'Public domain');
+  assert.equal(pd?.image?.credit.licenseUrl, undefined);
+  assert.equal(pd?.image?.credit.author, 'Tors');
+  const rs1 = await createVehicleLookup({ userAgent: 't', cache: null, fetch: wikiFetch('commons-rs1-artist-verschachtelt.json') }).wiki('ICE 4');
+  assert.equal(rs1?.image?.credit.author, 'A.Savin');
+  assert.equal(rs1?.image?.credit.authorUrl, 'https://commons.wikimedia.org/wiki/User:A.Savin');
+  assert.equal(rs1?.image?.credit.license, 'FAL');
+});
+
+test('Tabellen: Wikipedia-Titel ohne Begriffsklärung/Weiterleitung (Stand Spike 2026-12-04)', () => {
+  assert.equal(SERIES['408'].wiki, 'DB-Baureihe 408');
+  assert.equal(SERIES['425'].wiki, 'DB-Baureihe 425 (1999)');
+  assert.equal(SERIES['612'].wiki, 'DB-Baureihe 612 (1998)');
+  assert.equal(SERIES['650'].wiki, 'Stadler Regio-Shuttle RS 1');
+  for (const id of ['146', '147', '245']) assert.equal(LOCOMOTIVES[id].wiki, 'Bombardier Traxx');
+  assert.equal(PRODUCTS.find((p) => p.match.test('RE 4258'))?.wiki, 'Regionalexpress');
 });
 
 test('Lookup: Bild ohne Urheber wird weggelassen, Steckbrief bleibt', async () => {
