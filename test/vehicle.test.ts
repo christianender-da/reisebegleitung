@@ -380,8 +380,8 @@ test('RMV-Tabelle: echte Transitous-Namen → typisches Fahrzeug mit Nachweis', 
   const name = (line: string, operator: string, mode: Leg['mode'] = 'regional') => t({ line, operator, mode })?.name;
   assert.equal(name('S6', 'DB Regio AG S-Bahn Rhein-Main', 'suburban'), 'S-Bahn-Triebzug 423');
   assert.equal(name('S1', 'DB Regio AG S-Bahn Rhein-Main', 'suburban'), 'S-Bahn-Triebzug 430');
-  assert.equal(name('RB68', 'DB Regio AG Mitte Region Hessen'), 'Twindexx Vario');
-  assert.equal(name('RB 68', 'DB Regio AG Mitte Region Hessen'), 'Twindexx Vario');
+  assert.equal(name('RB68', 'DB Regio AG Mitte Region Hessen'), 'Twindexx Vario (Baureihe 446)');
+  assert.equal(name('RB 68', 'DB Regio AG Mitte Region Hessen'), 'Twindexx Vario (Baureihe 446)');
   assert.equal(name('RB66', 'VIAS Rail GmbH'), 'Bombardier Itino');
   assert.equal(name('RB75', 'Hessische Landesbahn GmbH'), 'Coradia Continental');
   // mehrdeutiger Artikel (Traxx = 146/147/245) → Artikelname, nicht „TRAXX DE ME“
@@ -414,4 +414,34 @@ test('Ausgewählte Fotos statt Wikidata-Standardbild (z. B. Regio-Twindexx statt
   const w = await createVehicleLookup({ userAgent: 't', cache: null, fetch: fake }).wiki('Bombardier Twindexx Vario');
   assert.deepEqual(asked, [`File:${CURATED_IMAGES['Bombardier Twindexx Vario']}`]);
   assert.ok(w?.image);
+});
+
+test('Main-Neckar-Ried (RE 60/RB 68/RE 70): Baureihe 446 mit eigenem Foto, RE 54 bleibt Twindexx allgemein', async () => {
+  const { TYPICAL_RMV } = await import('../src/core/typical.ts');
+  const t = typicalTable(TYPICAL_RMV);
+  const rb68 = t({ line: 'RB68', operator: 'DB Regio AG Mitte Region Hessen', mode: 'regional' });
+  assert.equal(rb68?.id, '446');
+  assert.equal(rb68?.name, 'Twindexx Vario (Baureihe 446)');
+  assert.equal(rb68?.image, '446 025 auf der Riedbahn.jpg');
+  assert.equal(rb68?.source, 'wikipedia-rmv-linien');
+  assert.equal(t({ line: 'RE60', operator: 'DB Regio AG Mitte Region Hessen', mode: 'regional' })?.id, '446');
+  assert.equal(t({ line: 'RE54', operator: 'DB Regio AG Bayern', mode: 'regional' })?.name, 'Twindexx Vario');
+  // eingetippte Nummer „446 025“ → Baureihe 446
+  const { parseVehicleNumber } = await import('../src/core/vehicle.ts');
+  assert.equal(parseVehicleNumber('446 025')?.seriesId, '446');
+  // Lookup fragt das eigene Foto an
+  const asked: string[] = [];
+  const fake = (async (input: string) => {
+    const url = String(input);
+    if (url.includes('/page/summary/')) return json({ type: 'standard', title: 'Bombardier Twindexx Vario', extract: 'Text', wikibase_item: 'Q687696' });
+    if (url.startsWith('https://commons.wikimedia.org/w/api.php')) {
+      asked.push(new URL(url).searchParams.get('titles') ?? '');
+      return json(fixture('commons-ice-4.json'));
+    }
+    return json({}, 404);
+  }) as unknown as typeof fetch;
+  const lookup = createVehicleLookup({ userAgent: 't', cache: memCache(), fetch: fake });
+  await lookup.wiki('Bombardier Twindexx Vario', 'de', rb68?.image);
+  await lookup.wiki('Bombardier Twindexx Vario');
+  assert.deepEqual(asked, ['File:446 025 auf der Riedbahn.jpg', 'File:J36 201 Bf Nürnberg Hbf, 445 083.jpg'], 'getrennt gecacht');
 });

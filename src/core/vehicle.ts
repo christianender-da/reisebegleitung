@@ -24,6 +24,8 @@ export interface SeriesInfo {
   locomotive?: boolean;
   /** Herkunft eines „typisch“-Eintrags (Id aus `TYPICAL_SOURCES`) für den Nachweis */
   source?: string;
+  /** eigenes Foto (Dateiname bei Wikimedia Commons), wenn das Bild zum Artikel eine andere Variante zeigt */
+  image?: string;
 }
 
 /**
@@ -51,6 +53,7 @@ export const SERIES: Record<string, SeriesInfo> = Object.fromEntries(
       ['1440', 'Coradia Continental', 'Alstom Coradia Continental'],
       ['442', 'Talent 2', 'Bombardier Talent 2'],
       ['445', 'Twindexx Vario', 'Bombardier Twindexx Vario'],
+      ['446', 'Twindexx Vario', 'Bombardier Twindexx Vario'],
       ['462', 'Desiro HC', 'Siemens Desiro HC'],
       ['463', 'Mireo', 'Siemens Mireo'],
       ['427', 'FLIRT', 'Stadler Flirt'],
@@ -87,6 +90,10 @@ export const CURATED_IMAGES: Record<string, string> = {
   // P18 und Artikelbild: SBB-KISS; hier: DB-Intercity 2 (Baureihe 4110)
   'Stadler KISS': 'Deutsche Bahn Intercity Stadler KISS Baureihe 4110.jpg',
 };
+
+// Baureihe 446: Twindexx für das Netz Main-Neckar-Ried (RE 60, RB 68, RE 70, seit 12/2017, 76 cm Einstieg) –
+// eigenes Foto statt des 445 aus Nürnberg (Hinweis Christian 2026-12-04)
+SERIES['446'].image = '446 025 auf der Riedbahn.jpg';
 
 /** Loks (Wagenzüge, z. B. IC mit Doppelstockwagen): eigene Tabelle, damit ein Wagenzug nach der Lok benannt werden kann */
 export const LOCOMOTIVES: Record<string, SeriesInfo> = Object.fromEntries(

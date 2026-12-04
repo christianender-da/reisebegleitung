@@ -389,7 +389,7 @@ export function createJourneyService(opts: JourneyServiceOptions) {
    */
   async function profileFor(guess: VehicleGuess | undefined): Promise<WikiProfile | null> {
     const title = guess?.series?.wiki ?? guess?.product?.wiki;
-    const wiki = title && vehicles ? await vehicles.wiki(title).catch(() => null) : null;
+    const wiki = title && vehicles ? await vehicles.wiki(title, 'de', guess?.series?.image).catch(() => null) : null;
     if (!wiki || guess?.accuracy !== 'product') return wiki;
     const { image: _image, ...text } = wiki;
     return text;

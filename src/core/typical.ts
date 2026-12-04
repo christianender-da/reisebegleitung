@@ -40,8 +40,24 @@ export function typicalFromLines(lines: TypicalLine[], source?: string): Typical
   });
 }
 
-/** Rhein-Main-Verkehrsverbund (RE/RB/S), aus der Wikipedia-Liste der RMV-Linien */
-export const TYPICAL_RMV: TypicalRow[] = typicalFromLines(TYPICAL_RMV_LINES, 'wikipedia-rmv-linien');
+/**
+ * Genauer als die Wikipedia-Liste: Baureihe (und damit Foto) je Linie. Quelle jeweils im Kommentar.
+ * Schlüssel = Linie wie in der Liste („RB 68“).
+ */
+export const RMV_DETAILS: Record<string, { series: string; name: string }> = {
+  // Netz Main-Neckar-Ried („Main-Neckar-Ried-Express“): Twindexx Baureihe 446 seit 12/2017
+  // (Wikipedia „Bahnstrecke Frankfurt am Main–Heidelberg“ und „Bombardier Twindexx Vario“)
+  'RE 60': { series: '446', name: 'Twindexx Vario (Baureihe 446)' },
+  'RB 68': { series: '446', name: 'Twindexx Vario (Baureihe 446)' },
+  'RE 70': { series: '446', name: 'Twindexx Vario (Baureihe 446)' },
+};
+
+/** Rhein-Main-Verkehrsverbund (RE/RB/S), aus der Wikipedia-Liste der RMV-Linien, ergänzt um `RMV_DETAILS` */
+export const TYPICAL_RMV: TypicalRow[] = typicalFromLines(TYPICAL_RMV_LINES, 'wikipedia-rmv-linien').map((row, k) => {
+  const d = RMV_DETAILS[TYPICAL_RMV_LINES[k].line];
+  const base = d && (SERIES[d.series] ?? LOCOMOTIVES[d.series]);
+  return base && typeof row.series !== 'string' ? { ...row, series: { ...base, name: d.name, source: row.series.source } } : row;
+});
 
 /** eingebaute Tabellen für `TYPICAL_TABLES` (eigenständige App), kommagetrennt */
 export const TYPICAL_TABLES: Record<string, TypicalRow[]> = { rmv: TYPICAL_RMV };

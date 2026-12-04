@@ -170,10 +170,11 @@ export function createVehicleLookup(opts: VehicleOptions) {
   }
 
   /** Steckbrief eines Artikels (Titel aus der eigenen Tabelle, nie geraten); null = nicht gefunden */
-  async function wiki(title: string, lang = 'de'): Promise<WikiProfile | null> {
+  async function wiki(title: string, lang = 'de', imageFile?: string): Promise<WikiProfile | null> {
     if (!/^[a-z]{2,3}$/.test(lang) || !title.trim()) return null;
-    // „wiki2“: seit 0.10.2 mit ausgewählten Fotos (CURATED_IMAGES) – alte Einträge im Cache nicht mehr verwenden
-    return cachedJson(`wiki2/${lang}/${encodeURIComponent(title)}`, WIKI_TTL_S, async () => {
+    // „wiki2“: seit 0.10.1 mit ausgewählten Fotos (CURATED_IMAGES, SeriesInfo.image) – alte Einträge nicht mehr verwenden
+    const key = `wiki2/${lang}/${encodeURIComponent(title)}${imageFile ? `/${encodeURIComponent(imageFile)}` : ''}`;
+    return cachedJson(key, WIKI_TTL_S, async () => {
       const s = (await getJson(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, '_'))}`)) as {
         type?: string;
         title?: string;
@@ -191,7 +192,7 @@ export function createVehicleLookup(opts: VehicleOptions) {
         url: s.content_urls?.desktop?.page ?? `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`,
         wikidata: s.wikibase_item,
       };
-      const curated = CURATED_IMAGES[s.title ?? title] ?? CURATED_IMAGES[title];
+      const curated = imageFile ?? CURATED_IMAGES[s.title ?? title] ?? CURATED_IMAGES[title];
       const file = curated ?? (s.wikibase_item ? await wikidataImage(s.wikibase_item).catch(() => undefined) : undefined);
       const image = file ? await commonsImage(file).catch(() => undefined) : undefined;
       if (image) profile.image = image;
