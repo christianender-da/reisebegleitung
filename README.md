@@ -227,6 +227,12 @@ Baureihe, Nummer – ohne Foto), z. B. um eine „typisch“-Tabelle zu verbesse
 der Oberfläche `<VehiclePanel load={…} imageUrl={…} lang="de" />` (lädt beim Anzeigen; `load` bitte stabil halten, z. B.
 `useCallback`).
 
+**Straßenbahn (ab 0.14.0-beta.1):** `TYPICAL_TRAM` für Darmstadt (HEAG mobilo: ST12–ST15, Linie 3 nur Niederflur), Halle
+(HAVAG: MGT6D, MGT-K, Stadler Tina) und Erfurt (EVAG: MGT6D, Combino, Tramlink) – typischer Einsatz je Linie aus den
+Wikipedia-Artikeln der Betriebe, Fotos aus der jeweiligen Stadt. Wagennummern („101“, „Tw 0786“) ergeben den Wagentyp,
+immer zusammen mit dem Betreiber (`tramTypeFor`; Halle und Erfurt nutzen beide 6xx-Nummern). App: `TYPICAL_TABLES` um
+`strassenbahn` ergänzen. Baustein `<StationPanel load imageUrl nearby lang>` für Bahnhöfe außerhalb der Reisebegleitung.
+
 **Bahnhöfe (ab 0.13.0-beta.1):** Im Nerd-Modus klappt bei Start, Umstiegen und Ziel „🏛 Bahnhof“ auf: Name, Kurzdaten
 (eröffnet, Gleise, Kulturdenkmal), Foto mit Nachweis, Anfang des Wikipedia-Artikels. Zuordnung ohne Raten über Wikidata:
 DHID (IFOPT, P12393 – steckt in Transitous-IDs) bzw. EVA (IBNR, P954); trifft die DHID eine Straßenbahn-/Bushaltestelle

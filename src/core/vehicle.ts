@@ -9,6 +9,7 @@
  */
 import { allStops, arrTime, depTime, ms } from './journey.ts';
 import type { Leg, Mode, Stopover } from './types.ts';
+import { TRAM_TYPES, tramTypeFor } from './tram.ts';
 
 /** Text in beiden Sprachen */
 export type Bilingual = { de: string; en: string };
@@ -439,6 +440,22 @@ export const TYPICAL_SOURCES: SourceRef[] = [
     terms: { de: 'CC BY-SA 4.0', en: 'CC BY-SA 4.0' },
     termsUrl: 'https://creativecommons.org/licenses/by-sa/4.0/deed.de',
   },
+  ...(
+    [
+      ['wikipedia-tram-darmstadt', 'Straßenbahn Darmstadt', 'Stra%C3%9Fenbahn_Darmstadt'],
+      ['wikipedia-tram-halle', 'Straßenbahn Halle (Saale)', 'Stra%C3%9Fenbahn_Halle_(Saale)'],
+      ['wikipedia-tram-erfurt', 'Straßenbahn Erfurt', 'Stra%C3%9Fenbahn_Erfurt'],
+    ] as const
+  ).map(
+    ([id, title, path]): SourceRef => ({
+      id,
+      name: `Wikipedia – ${title}`,
+      url: `https://de.wikipedia.org/wiki/${path}`,
+      use: { de: 'Wagentypen, Nummern und Einsatz je Linie', en: 'Vehicle types, numbers and use per line' },
+      terms: { de: 'CC BY-SA 4.0', en: 'CC BY-SA 4.0' },
+      termsUrl: 'https://creativecommons.org/licenses/by-sa/4.0/deed.de',
+    }),
+  ),
   {
     id: 'wikipedia-th-linien',
     name: 'Wikipedia – Liste der Eisenbahnlinien in Thüringen',
@@ -550,11 +567,18 @@ const lookupSeries = (code: string) => {
  * Eingabe → Fahrzeugnummer. Erkennt
  * - UIC-Nummer mit 12 Ziffern („94 80 0423 412-5“, mit Prüfziffer – falsche Prüfziffer → null),
  * - Baureihe + Laufnummer („423 412“, „423 412-5“, „1440 213“, „0423-412“),
- * - Triebzugnummer bei Fernzügen („Tz 9004“, „9004“).
+ * - Triebzugnummer bei Fernzügen („Tz 9004“, „9004“),
+ * - Wagennummer bei Straßenbahnen („101“, „Tw 0786“) – Wagentyp nur mit bekanntem Betreiber (`operator`).
  * Unbekannte Baureihen sind erlaubt (Anzeige mit Nummer, ohne Steckbrief). Sonst null.
  */
-export function parseVehicleNumber(input: unknown, mode?: Mode): VehicleNumber | null {
+export function parseVehicleNumber(input: unknown, mode?: Mode, operator?: string): VehicleNumber | null {
   if (typeof input !== 'string' || input.length > 60) return null;
+  if (mode === 'tram') {
+    const m = input.trim().match(/^(?:tw\.?\s*)?(\d{1,5})$/i);
+    if (!m) return null;
+    const type = tramTypeFor(Number(m[1]), operator);
+    return { display: `Tw ${m[1]}`, seriesId: type?.id };
+  }
   const s = input.trim().replace(/\s*(D-[A-Z]+|[A-Z]{1,2}-[A-Z]{2,6})\s*$/i, '').trim();
   const d = s.replace(/[\s.\-–]/g, '');
   if (/^\d{12}$/.test(d)) {
@@ -585,5 +609,5 @@ export interface VehicleObservation {
 /** Baureihen-Info zu einer Nummer (unbekannte Baureihen nur mit Namen „Baureihe …“) */
 export function seriesInfo(id: string | undefined): SeriesInfo | undefined {
   if (!id) return undefined;
-  return SERIES[id] ?? LOCOMOTIVES[id] ?? { id, name: `Baureihe ${id}` };
+  return SERIES[id] ?? LOCOMOTIVES[id] ?? TRAM_TYPES[id] ?? { id, name: `Baureihe ${id}` };
 }

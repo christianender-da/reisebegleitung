@@ -21,7 +21,7 @@
     // "1": fehlende Zuggleise (oft bei Regionalzügen/S-Bahn) aus DB IRIS ergänzen – inoffiziell, ohne Key; "0" schaltet ab
     "IRIS_PLATFORMS": "1",
     // optional: Nerd-Modus – typisches Fahrzeug je Linie aus eingebauten Tabellen, kommagetrennt: "rmv" (Rhein-Main),
-    // "sachsen-anhalt" (u. a. Halle, Merseburg, S-Bahn Mitteldeutschland), "thueringen" (u. a. Erfurt) – aus Wikipedia-Linienlisten
+    // "sachsen-anhalt" (u. a. Halle, Merseburg, S-Bahn Mitteldeutschland), "thueringen" (u. a. Erfurt), "strassenbahn" (Darmstadt, Halle, Erfurt) – aus Wikipedia
     "TYPICAL_TABLES": ""
   },
   "d1_databases": [
