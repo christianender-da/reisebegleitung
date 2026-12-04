@@ -1479,3 +1479,44 @@
 .rb-row:has(> .rb-nerd-toggle) {
   flex-wrap: wrap;
 }
+
+/* Nerd-Modus: Bahnhöfe */
+.rb-station {
+  grid-column: 2 / -1;
+  font-weight: 400;
+  margin: 2px 0 4px;
+}
+
+.rb-station summary,
+.rb-nearby summary {
+  cursor: pointer;
+  padding: 2px 0;
+}
+
+.rb-nearby {
+  margin-top: 2px;
+}
+
+.rb-nearby-list {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.rb-nearby-list li {
+  display: grid;
+  grid-template-columns: 1.6em 1fr auto;
+  gap: 0 8px;
+  align-items: baseline;
+}
+
+.rb-nearby-list li > :nth-child(3) {
+  white-space: nowrap;
+}
+
+.rb-nearby-hours {
+  grid-column: 2 / -1;
+  font-size: 0.85em;
+}

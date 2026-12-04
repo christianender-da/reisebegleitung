@@ -27,6 +27,9 @@
  *   PUT    /trips/<id>/legs/<k>/vehicle  { number }   eigene Angabe (canEdit; 400 bad-number)
  *   DELETE /trips/<id>/legs/<k>/vehicle             Angabe entfernen (canEdit)
  *   POST   /trips/<id>/legs/<k>/vehicle/photo  { image: data:-URL }  Foto auswerten (canEdit; 409 photo-off)
+ *   GET    /stations?dhid=…&eva=…              Nerd-Modus: Bahnhofs-Steckbrief (für alle, die die Reisen sehen)
+ *   GET    /stations/image?dhid=…&eva=…        Foto dazu
+ *   GET    /stations/nearby?lat=…&lon=…        Umgebung aus OpenStreetMap (erster Abruf langsam)
  *   GET    /stops?q=                                                     (canEdit)
  *   GET    /plan?from&to&time&arriveBy=1&ticket&dticket=1                (canEdit)
  */
@@ -53,6 +56,15 @@ function image(a: Avatar | null, maxAge: number): Response {
   return new Response(a.bytes as Uint8Array<ArrayBuffer>, {
     headers: { 'Content-Type': a.type, 'Cache-Control': `private, max-age=${maxAge}`, 'X-Content-Type-Options': 'nosniff', ETag: `"${a.version}"` },
   });
+}
+
+/** Bahnhofs-Pfade (Steckbrief, Foto, Umgebung) – gemeinsam für angemeldete Ansicht und Teilen-Links */
+async function stationRequest(service: JourneyService, rest: string[], url: URL): Promise<Response | null> {
+  const q = { dhid: url.searchParams.get('dhid') ?? undefined, eva: url.searchParams.get('eva') ?? undefined };
+  if (rest.length === 0) return json(await service.station(q));
+  if (rest.length === 1 && rest[0] === 'image') return withPrivateCache(await service.stationImage(q));
+  if (rest.length === 1 && rest[0] === 'nearby') return json(await service.stationNearby(url.searchParams.get('lat'), url.searchParams.get('lon')));
+  return null;
 }
 
 /** Abschnitts-Index aus dem Pfad (nur Ziffern) */
@@ -90,6 +102,10 @@ export async function handleJourneyRequest(service: JourneyService, request: Req
       return json({ trips, dticket: ctx.canEdit ? await service.dticketDefault(ctx.scope) : undefined, avatar: await service.avatarVersion(ctx.scope) });
     }
     if (parts[0] === 'avatar' && parts.length === 1 && method === 'GET') return image(await service.avatar(ctx.scope), 31_536_000);
+    if (parts[0] === 'stations' && method === 'GET') {
+      const r = await stationRequest(service, parts.slice(1), url);
+      if (r) return r;
+    }
     if (parts[0] === 'trips' && parts[2] === 'legs' && parts[4] === 'vehicle' && method === 'GET') {
       if (parts.length === 5) return json(await service.vehicle(ctx.scope, decodeURIComponent(parts[1]), legIndex(parts[3])));
       if (parts.length === 6 && parts[5] === 'image') return withPrivateCache(await service.vehicleImage(ctx.scope, decodeURIComponent(parts[1]), legIndex(parts[3])));
@@ -225,5 +241,19 @@ export async function handleSharedVehicleImage(service: JourneyService, token: s
   } catch (e) {
     console.warn('reisebegleitung shared vehicle image', String(e));
     return json({ error: 'unavailable' }, 502);
+  }
+}
+
+/**
+ * Bahnhofsdaten auf Teilen-Links (z. B. unter /r/<token>/station, /station/image, /station/nearby einhängen):
+ * nur mit gültigem Link; `rest` = Pfad nach „station“ ([] | ['image'] | ['nearby']).
+ */
+export async function handleSharedStation(service: JourneyService, token: string, rest: string[], request: Request): Promise<Response> {
+  try {
+    if (!(await service.shareValid(token))) return json({ error: 'not-found' }, 404);
+    return (await stationRequest(service, rest, new URL(request.url))) ?? json({ error: 'not-found' }, 404);
+  } catch (e) {
+    const code = errorCode(e);
+    return json({ error: code }, status(code));
   }
 }

@@ -61,6 +61,8 @@ import {
   type WikiProfile,
 } from '../core/index.ts';
 import { createVehicleLookup, type SequenceQuery } from './vehicle.ts';
+import { createStationLookup, type StationQuery } from './station.ts';
+import type { NearbyView, StationView } from '../core/station.ts';
 import type { CacheLike, StoredAlternatives, TripRecord, TripStore } from './store.ts';
 import { parseVapidJwk, sendPush, validSubscription, vapidPublicKey, type VapidConfig } from './webpush.ts';
 import { carryIrisTracks, createIris, type Iris } from './iris.ts';
@@ -94,6 +96,8 @@ export interface JourneyServiceOptions {
    */
   /** für Tests: Abrufe für den Nerd-Modus (Wikipedia/Wikidata/Commons) ersetzen */
   fetch?: typeof fetch;
+  /** andere Overpass-Instanz für die Umgebung von Bahnhöfen (Standard: overpass-api.de) */
+  overpassUrl?: string;
   vehicle?:
     | false
     | {
@@ -362,6 +366,8 @@ export function createJourneyService(opts: JourneyServiceOptions) {
   // ---------- Nerd-Modus ----------
   const vehicleOpts = opts.vehicle === false ? null : (opts.vehicle ?? {});
   const vehicles = vehicleOpts ? createVehicleLookup({ userAgent: opts.userAgent, cache, fetchSequence: vehicleOpts.fetchSequence, fetch: opts.fetch }) : null;
+  // Bahnhöfe im Nerd-Modus (ab 0.13.0): gleiche Durchreiche und gleicher Cache wie beim Fahrzeug
+  const stations = vehicles ? createStationLookup({ userAgent: opts.userAgent, cache, fetch: opts.fetch, vehicles, overpassUrl: opts.overpassUrl }) : null;
   const typical: TypicalTable | undefined =
     typeof vehicleOpts?.typical === 'function' ? vehicleOpts.typical : vehicleOpts?.typical ? typicalTable(vehicleOpts.typical) : undefined;
 
@@ -836,6 +842,38 @@ export function createJourneyService(opts: JourneyServiceOptions) {
       const { wiki } = await lineVehicle(input).catch(() => ({ wiki: null }));
       if (!wiki?.image || !vehicles) return new Response('not found', { status: 404 });
       return vehicles.image(wiki.image.src);
+    },
+
+    /** Nerd-Modus: Bahnhofs-Steckbrief zu DHID/EVA; not-found = kein passender Eintrag oder Nerd-Modus aus */
+    async station(q: StationQuery): Promise<StationView> {
+      const r = stations ? await stations.station(q).catch(() => null) : null;
+      if (!r) throw new JourneyError('not-found');
+      return r.view;
+    },
+
+    /** Foto dazu (Durchreiche); 404 ohne Foto */
+    async stationImage(q: StationQuery): Promise<Response> {
+      const r = stations ? await stations.station(q).catch(() => null) : null;
+      if (!r?.wiki?.image || !stations) return new Response('not found', { status: 404 });
+      return stations.image(r.wiki.image.src);
+    },
+
+    /** Umgebung (OpenStreetMap) um einen Punkt; langsam beim ersten Abruf (Overpass), dann 7 Tage im Cache */
+    async stationNearby(lat: unknown, lon: unknown): Promise<NearbyView> {
+      const la = Number(lat);
+      const lo = Number(lon);
+      if (!stations || !Number.isFinite(la) || !Number.isFinite(lo)) throw new JourneyError('not-found');
+      try {
+        return await stations.nearby(la, lo);
+      } catch (e) {
+        console.warn('reisebegleitung nearby', String(e));
+        throw new JourneyError('unavailable');
+      }
+    },
+
+    /** Teilen-Link gültig? (für Bahnhofsdaten auf Teilen-Links) */
+    async shareValid(token: string): Promise<boolean> {
+      return !!(await sharedRecord(token));
     },
 
     /** Fahrzeug ohne Abruf (Tabelle „typisch“ bzw. Gattung) – z. B. für die einfache Ansicht; null = Nerd-Modus aus */

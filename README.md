@@ -227,6 +227,17 @@ Baureihe, Nummer – ohne Foto), z. B. um eine „typisch“-Tabelle zu verbesse
 der Oberfläche `<VehiclePanel load={…} imageUrl={…} lang="de" />` (lädt beim Anzeigen; `load` bitte stabil halten, z. B.
 `useCallback`).
 
+**Bahnhöfe (ab 0.13.0-beta.1):** Im Nerd-Modus klappt bei Start, Umstiegen und Ziel „🏛 Bahnhof“ auf: Name, Kurzdaten
+(eröffnet, Gleise, Kulturdenkmal), Foto mit Nachweis, Anfang des Wikipedia-Artikels. Zuordnung ohne Raten über Wikidata:
+DHID (IFOPT, P12393 – steckt in Transitous-IDs) bzw. EVA (IBNR, P954); trifft die DHID eine Straßenbahn-/Bushaltestelle
+ohne Artikel, geht es über „Umsteigebahnhof“ (P833) zum Bahnhof (bevorzugt mit EVA). Darunter „📍 Umgebung“ aus
+OpenStreetMap (Overpass): je Art die nächste Stelle im Umkreis von 300 m – WC, Bäcker, Café, Supermarkt, Apotheke,
+Geldautomat, Fahrradstellplätze, Taxi, Schließfächer – mit Entfernung, Öffnungszeiten und Link; Nachweis
+„© OpenStreetMap-Mitwirkende“. Overpass ist oft langsam (Test: 36–40 s), deshalb eigener Abruf beim Aufklappen und 7 Tage
+Cache; Steckbrief 30 Tage. Schnittstelle: `GET /stations?dhid=…&eva=…`, `/stations/image`, `/stations/nearby?lat=…&lon=…`;
+Teilen-Links: `handleSharedStation(service, token, rest, request)` unter `/r/<token>/station…`. Server-Baustein:
+`createStationLookup({ userAgent, cache })`; Kern: `dhidFromStopId`, `nearbyFromOverpass`, `StationView`.
+
 Last: Abrufe nur beim Aufklappen (nie im Minuten-Cron), Steckbrief 7 Tage und Fotos 30 Tage im Cache.
 
 **Wagenreihung:** Es gibt keine frei nutzbare Quelle. Die inoffizielle bahn.de-Schnittstelle lehnte im Spike (2026-12-04)

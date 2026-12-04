@@ -1,0 +1,150 @@
+{
+ "entities": {
+  "Q104641830": {
+   "id": "Q104641830",
+   "labels": {
+    "de": {
+     "language": "de",
+     "value": "Hauptbahnhof"
+    }
+   },
+   "sitelinks": {},
+   "claims": {
+    "P18": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P18",
+       "hash": "e24128b5783905f04caf385a493547d3aa3d844a",
+       "datavalue": {
+        "value": "StrabahnFrankfM.JPG",
+        "type": "string"
+       },
+       "datatype": "commonsMedia"
+      }
+     }
+    ],
+    "P625": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P625",
+       "hash": "1b92dd37a786a280bb01ccbc1bab086329e9c2d5",
+       "datavalue": {
+        "value": {
+         "latitude": 50.10771,
+         "longitude": 8.66469,
+         "altitude": null,
+         "precision": 1e-05,
+         "globe": "http://www.wikidata.org/entity/Q2"
+        },
+        "type": "globecoordinate"
+       },
+       "datatype": "globe-coordinate"
+      }
+     }
+    ],
+    "P833": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P833",
+       "hash": "61924cc81aa46cf2823de0c6aa4543811c461a83",
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 2465918,
+         "id": "Q2465918"
+        },
+        "type": "wikibase-entityid"
+       },
+       "datatype": "wikibase-item"
+      }
+     },
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P833",
+       "hash": "d269f0b455a893dc721f2d1007cc8d4c9cfd9571",
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 165368,
+         "id": "Q165368"
+        },
+        "type": "wikibase-entityid"
+       },
+       "datatype": "wikibase-item"
+      }
+     }
+    ],
+    "P138": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P138",
+       "hash": "3729ec81e1592548bca13df31540d37fff7a479a",
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 165368,
+         "id": "Q165368"
+        },
+        "type": "wikibase-entityid"
+       },
+       "datatype": "wikibase-item"
+      }
+     }
+    ],
+    "P31": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P31",
+       "hash": "b7f7d74248ef020e6cb6f40104c403573f8b113b",
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 953806,
+         "id": "Q953806"
+        },
+        "type": "wikibase-entityid"
+       },
+       "datatype": "wikibase-item"
+      }
+     },
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P31",
+       "hash": "d1187af66adb4668dac6b0f58c933cf38abb4ff1",
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 2175765,
+         "id": "Q2175765"
+        },
+        "type": "wikibase-entityid"
+       },
+       "datatype": "wikibase-item"
+      }
+     }
+    ],
+    "P12393": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P12393",
+       "hash": "eb613221c550ebb77488077192b045ee4d8ecf8e",
+       "datavalue": {
+        "value": "de:06412:10",
+        "type": "string"
+       },
+       "datatype": "external-id"
+      }
+     }
+    ]
+   }
+  }
+ }
+}

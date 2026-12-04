@@ -1,0 +1,26 @@
+{
+ "query": {
+  "pages": [
+   {
+    "title": "File:Darmstadt Bahnhof-2.JPG",
+    "imageinfo": [
+     {
+      "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0f/Darmstadt_Bahnhof-2.JPG/960px-Darmstadt_Bahnhof-2.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "thumbwidth": 640,
+      "thumbheight": 423,
+      "url": "https://upload.wikimedia.org/wikipedia/commons/0/0f/Darmstadt_Bahnhof-2.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionurl": "https://commons.wikimedia.org/wiki/File:Darmstadt_Bahnhof-2.JPG",
+      "extmetadata": {
+       "Artist": {
+        "value": "<a href=\"//commons.wikimedia.org/w/index.php?title=User:Mauritsvink&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:Mauritsvink (page does not exist)\">Mauritsvink</a>"
+       },
+       "LicenseShortName": {
+        "value": "Public domain"
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}
