@@ -1,0 +1,29 @@
+{
+ "query": {
+  "pages": [
+   {
+    "title": "File:ICE-T bei Steinbach am Wald.jpg",
+    "imageinfo": [
+     {
+      "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/24/ICE-T_bei_Steinbach_am_Wald.jpg/960px-ICE-T_bei_Steinbach_am_Wald.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "thumbwidth": 640,
+      "thumbheight": 427,
+      "url": "https://upload.wikimedia.org/wikipedia/commons/2/24/ICE-T_bei_Steinbach_am_Wald.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionurl": "https://commons.wikimedia.org/wiki/File:ICE-T_bei_Steinbach_am_Wald.jpg",
+      "extmetadata": {
+       "Artist": {
+        "value": "<a href=\"//commons.wikimedia.org/wiki/User:Tors\" title=\"User:Tors\">Tors</a>"
+       },
+       "LicenseShortName": {
+        "value": "Public domain"
+       },
+       "UsageTerms": {
+        "value": "Public domain"
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

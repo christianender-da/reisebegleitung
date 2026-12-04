@@ -1,0 +1,32 @@
+{
+ "query": {
+  "pages": [
+   {
+    "title": "File:Rügen asv2022-08 img11 Bergen Bahnhof.jpg",
+    "imageinfo": [
+     {
+      "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/08/R%C3%BCgen_asv2022-08_img11_Bergen_Bahnhof.jpg/960px-R%C3%BCgen_asv2022-08_img11_Bergen_Bahnhof.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "thumbwidth": 640,
+      "thumbheight": 427,
+      "url": "https://upload.wikimedia.org/wikipedia/commons/0/08/R%C3%BCgen_asv2022-08_img11_Bergen_Bahnhof.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionurl": "https://commons.wikimedia.org/wiki/File:R%C3%BCgen_asv2022-08_img11_Bergen_Bahnhof.jpg",
+      "extmetadata": {
+       "Artist": {
+        "value": "<b><span class=\"plainlinks\"><a class=\"external text\" href=\"https://commons.wikimedia.org/wiki/User:A.Savin\">A.Savin</a></span></b>"
+       },
+       "LicenseShortName": {
+        "value": "FAL"
+       },
+       "LicenseUrl": {
+        "value": "http://artlibre.org/licence/lal/en"
+       },
+       "UsageTerms": {
+        "value": "Free Art License"
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

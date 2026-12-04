@@ -176,6 +176,27 @@ const { journey: live } = await refreshJourney(journey, (tripId) => client.trip(
 console.log(progress(live).phase, transfers(live));
 ```
 
+### Nerd-Modus (in Arbeit)
+
+Fahrzeug, geschätzte Position und Steckbrief zu einem Abschnitt – Bausteine, Oberfläche folgt:
+
+- `reisebegleitung`: `guessVehicle` (Wagenreihung → eigene Tabelle → Gattung, mit Kennzeichnung `exact`/`typical`/`product`),
+  `typicalTable` (Zeilen „Linie/Betreiber → typische Baureihe“, kommen von der einbindenden App), `seriesFromUic`
+  (Baureihe aus der UIC-Nummer), `parseVehicleSequence`, `estimatePosition` (nur aus Fahrplan + Echtzeit, immer
+  „geschätzt“), `SOURCES`/`vehicleSources` für Nachweise.
+- `reisebegleitung/server`: `createVehicleLookup({ userAgent, cache, fetchSequence? })` mit
+  `wiki()` (Wikipedia-Steckbrief, Bild aus Wikidata `P18`, Urheber und Lizenz aus Wikimedia Commons – **ohne vollständigen
+  Nachweis kein Bild**), `image()` (Durchreiche nur für Commons-Vorschaubilder von `upload.wikimedia.org` bzw.
+  `thumb.wikimedia.org`, damit Betrachter nichts direkt von Dritten laden) und `coachSequence()` (nur mit eingereichter
+  Quelle `fetchSequence`, sonst leer).
+
+Nur auf Anfrage abrufen (Aufklappen), nicht im Minuten-Cron.
+
+**Wagenreihung:** Es gibt keine frei nutzbare Quelle. Die inoffizielle bahn.de-Schnittstelle lehnte im Spike (2026-12-04)
+jede Anfrage mit 403 `OPS_BLOCKED` ab (Bot-Schutz), die offizielle DB-API RIS::Transports ist Eisenbahnverkehrsunternehmen
+vorbehalten. Das Paket fragt deshalb selbst keine Wagenreihung ab – Standard ist „typisch“ bzw. die Gattung. Wer berechtigt
+ist, reicht eine Quelle als `fetchSequence` ein.
+
 ## App-Icon
 
 Quelle ist `app/web/public/icon.svg` (Zug mit Strecke und Ziel-Pin, 512 × 512, vollflächiger Hintergrund – Ecken rundet das System).

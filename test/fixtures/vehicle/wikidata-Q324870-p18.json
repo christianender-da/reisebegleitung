@@ -1,0 +1,49 @@
+{
+ "entities": {
+  "Q324870": {
+   "claims": {
+    "P18": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P18",
+       "hash": "ba0fd147c4c025089e6cadec8c9eebdbd0c9f81b",
+       "datavalue": {
+        "value": "ICE 4 Berlin Südkreuz (20171004 144102).jpg",
+        "type": "string"
+       },
+       "datatype": "commonsMedia"
+      },
+      "type": "statement",
+      "qualifiers": {
+       "P585": [
+        {
+         "snaktype": "value",
+         "property": "P585",
+         "hash": "c77dc0762550c9cd09ec58e6c35ebaf67d14c8a2",
+         "datavalue": {
+          "value": {
+           "time": "+2017-10-04T00:00:00Z",
+           "timezone": 0,
+           "before": 0,
+           "after": 0,
+           "precision": 11,
+           "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+          },
+          "type": "time"
+         },
+         "datatype": "time"
+        }
+       ]
+      },
+      "qualifiers-order": [
+       "P585"
+      ],
+      "id": "Q324870$3A7FE4A6-B066-4FF6-81BB-FF58F151299E",
+      "rank": "normal"
+     }
+    ]
+   }
+  }
+ }
+}

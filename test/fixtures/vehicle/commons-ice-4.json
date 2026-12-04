@@ -1,0 +1,32 @@
+{
+ "query": {
+  "pages": [
+   {
+    "title": "File:ICE 4 Berlin Südkreuz (20171004 144102).jpg",
+    "imageinfo": [
+     {
+      "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/64/ICE_4_Berlin_S%C3%BCdkreuz_%2820171004_144102%29.jpg/960px-ICE_4_Berlin_S%C3%BCdkreuz_%2820171004_144102%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+      "thumbwidth": 640,
+      "thumbheight": 360,
+      "url": "https://upload.wikimedia.org/wikipedia/commons/6/64/ICE_4_Berlin_S%C3%BCdkreuz_%2820171004_144102%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "descriptionurl": "https://commons.wikimedia.org/wiki/File:ICE_4_Berlin_S%C3%BCdkreuz_(20171004_144102).jpg",
+      "extmetadata": {
+       "Artist": {
+        "value": "<a href=\"//commons.wikimedia.org/w/index.php?title=User:DeffiSK&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:DeffiSK (page does not exist)\">DeffiSK</a>"
+       },
+       "LicenseShortName": {
+        "value": "CC BY-SA 4.0"
+       },
+       "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by-sa/4.0"
+       },
+       "UsageTerms": {
+        "value": "Creative Commons Attribution-Share Alike 4.0"
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

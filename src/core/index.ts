@@ -9,3 +9,4 @@ export * from './transitous.ts';
 export { motisJourney, motisLeg, motisMode, motisStopHit, motisStopover } from './motis.ts';
 export * from './demo.ts';
 export * from './lines.ts';
+export * from './vehicle.ts';
