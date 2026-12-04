@@ -6,7 +6,11 @@ import type { TransitousClient } from '../src/core/transitous.ts';
 import { createJourneyService } from '../src/server/service.ts';
 import { handleJourneyRequest } from '../src/server/handler.ts';
 import type { PushRecord, ShareRecord, TripRecord, TripStore } from '../src/server/store.ts';
-import { handleSharedAvatar, handleSharedRequest } from '../src/server/handler.ts';
+import { handleSharedAvatar, handleSharedRequest, handleSharedVehicle, handleSharedVehicleImage } from '../src/server/handler.ts';
+import { demoJourney } from '../src/core/demo.ts';
+import { estimatePosition } from '../src/core/vehicle.ts';
+import { i18n } from '../src/ui/i18n.ts';
+import { positionText } from '../src/ui/vehicleText.ts';
 import { renderSharedLite } from '../src/server/lite.ts';
 import { emptyBoarding } from '../src/core/boarding.ts';
 import type { Journey } from '../src/core/types.ts';
@@ -484,4 +488,144 @@ test('„Alternativen anzeigen“ kurz vor dem Umstiegshalt: Fenster, Suche, ble
   // außerhalb des Fensters: 409
   store.rows[0] = { ...store.rows[0], journey: shift(j, 3600_000), plannedJourney: shift(j, 3600_000) };
   assert.equal((await handleJourneyRequest(service, req('/trips/trip1/alternatives', { method: 'POST', body: '{}' }), '/trips/trip1/alternatives', ctx)).status, 409);
+});
+
+// ---------- Nerd-Modus ----------
+
+const vfix = (name: string) => readFileSync(new URL(`./fixtures/vehicle/${name}`, import.meta.url), 'utf8');
+
+/** Wikipedia/Wikidata/Commons aus den Spike-Fixtures; bahn.de darf nie gefragt werden */
+function wikiFetch(seen: string[]) {
+  return (async (input: string) => {
+    const url = String(input);
+    const host = new URL(url).hostname;
+    seen.push(host);
+    assert.ok(!host.endsWith('bahn.de'), 'keine Abfrage bei bahn.de');
+    const ok = (body: string) => new Response(body, { headers: { 'content-type': 'application/json' } });
+    if (url.includes('/page/summary/ICE_4')) return ok(vfix('wiki-summary-ice-4.json'));
+    if (url.includes('Special:EntityData/Q324870.json')) return ok(vfix('wikidata-Q324870-p18.json'));
+    if (url.startsWith('https://commons.wikimedia.org/w/api.php')) return ok(vfix('commons-ice-4.json'));
+    if (host === 'thumb.wikimedia.org') {
+      assert.ok(!url.includes('utm_'), 'Bildadresse ohne Tracking-Parameter');
+      return new Response(new Uint8Array([0xff, 0xd8, 0xff]), { headers: { 'content-type': 'image/jpeg' } });
+    }
+    return new Response('{}', { status: 404 });
+  }) as unknown as typeof fetch;
+}
+
+function nerdSetup(vehicle?: Parameters<typeof createJourneyService>[0]['vehicle']) {
+  const store = memoryStore();
+  const seen: string[] = [];
+  const service = createJourneyService({
+    store,
+    userAgent: 'test/1 (+test@example.org)',
+    client: { ...fakeClient, trip: async () => null },
+    cache: null,
+    fetch: wikiFetch(seen),
+    // S6 im Test „typisch“ als ICE 4, damit die Fixtures passen
+    vehicle: vehicle ?? { typical: [{ line: /^S\s?6$/, series: { id: '412', name: 'ICE 4', wiki: 'ICE 4' } }] },
+  });
+  const base = motisJourney(plan.itineraries[1]);
+  const j = shift(base, Date.now() - 10 * 60_000 - Date.parse(base.legs[0].from.plannedDeparture!));
+  const t = new Date().toISOString();
+  store.rows.push({ id: 'trip1', scope: 'w1', owner: 'me', ticket: 'spar', dticket: true, plannedJourney: j, journey: j, departAt: j.legs[0].from.plannedDeparture!, arriveAt: j.legs.at(-1)!.to.plannedArrival!, refreshedAt: t, createdAt: t, boarding: emptyBoarding(), alternatives: null });
+  return { store, service, seen, j };
+}
+
+test('Nerd-Modus: Fahrzeug je Abschnitt über die Schnittstelle (typisch + Steckbrief + Foto über eigenen Server)', async () => {
+  const { service, seen, j } = nerdSetup();
+  const viewer = { scope: 'w1', owner: 'x', canEdit: false };
+  assert.equal(j.legs[0].line, 'S6');
+  const res = await handleJourneyRequest(service, req('/trips/trip1/legs/0/vehicle'), '/trips/trip1/legs/0/vehicle', viewer);
+  assert.equal(res.status, 200, 'auch ohne Bearbeitungsrecht');
+  const v = await res.json();
+  assert.equal(v.leg, 0);
+  assert.equal(v.accuracy, 'typical');
+  assert.equal(v.name, 'ICE 4');
+  assert.equal(v.wiki.title, 'ICE 4');
+  assert.equal(v.wiki.image.credit.author, 'DeffiSK');
+  assert.ok(!JSON.stringify(v).includes('wikimedia.org/wikipedia/commons/thumb'), 'keine direkte Bildadresse an Betrachter');
+  assert.deepEqual(
+    v.sources.map((x: { id: string }) => x.id),
+    ['transitous', 'wikipedia', 'wikidata', 'commons'],
+  );
+
+  const img = await handleJourneyRequest(service, req('/trips/trip1/legs/0/vehicle/image'), '/trips/trip1/legs/0/vehicle/image', viewer);
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get('content-type'), 'image/jpeg');
+  assert.equal(img.headers.get('cache-control'), 'private, max-age=86400');
+  assert.ok(seen.includes('thumb.wikimedia.org'));
+
+  // Fußweg, unbekannter Abschnitt, unbekannte Reise
+  const walk = j.legs.findIndex((l) => l.kind === 'walk');
+  for (const p of [`/trips/trip1/legs/${walk}/vehicle`, '/trips/trip1/legs/99/vehicle', '/trips/trip1/legs/x/vehicle', '/trips/nope/legs/0/vehicle', '/trips/nope/legs/0/vehicle/image'])
+    assert.equal((await handleJourneyRequest(service, req(p), p, viewer)).status, 404, p);
+
+  // anderer Zug ohne Tabelleneintrag: nur Gattung
+  const other = j.legs.findIndex((l, k) => k > 0 && l.kind === 'ride');
+  const v2 = await service.vehicle('w1', 'trip1', other);
+  assert.notEqual(v2.accuracy, 'typical');
+});
+
+test('Nerd-Modus: auf Teilen-Links, aus, Testfahrt ohne Abrufe', async () => {
+  const { service, store } = nerdSetup();
+  const share = await service.createShare('w1', 'trip1', {});
+  const r = await handleSharedVehicle(service, share.token, '0');
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).name, 'ICE 4');
+  assert.equal((await handleSharedVehicleImage(service, share.token, '0')).status, 200);
+  assert.equal((await handleSharedVehicle(service, 'x'.repeat(32), '0')).status, 404);
+  assert.equal((await handleSharedVehicleImage(service, 'x'.repeat(32), '0')).status, 404);
+  // nach Ablauf nicht mehr
+  store.rows[0].arriveAt = new Date(Date.now() - 3 * 3600_000).toISOString();
+  assert.equal((await handleSharedVehicle(service, share.token, '0')).status, 404);
+
+  // ausgeschaltet
+  const off = nerdSetup(false);
+  assert.equal(off.service.vehicleGuess, null);
+  const p = '/trips/trip1/legs/0/vehicle';
+  assert.equal((await handleJourneyRequest(off.service, req(p), p, { scope: 'w1', owner: 'x', canEdit: true })).status, 404);
+
+  // Testfahrt: feste Daten, kein einziger Abruf
+  const demo = nerdSetup();
+  const dj = demoJourney(Date.now());
+  const t = new Date().toISOString();
+  demo.store.rows.push({ id: 'demo1', scope: 'w1', owner: 'me', ticket: 'flex', dticket: false, plannedJourney: dj, journey: dj, departAt: t, arriveAt: new Date(Date.now() + 3 * 3600_000).toISOString(), refreshedAt: t, createdAt: t, boarding: emptyBoarding(), alternatives: null });
+  const re = dj.legs.findIndex((l) => l.line === 'RE 99');
+  const dv = await demo.service.vehicle('w1', 'demo1', re);
+  assert.equal(dv.demo, true);
+  assert.equal(dv.name, 'Coradia Continental');
+  assert.equal(dv.wiki?.title, 'Alstom Coradia Continental');
+  assert.equal(dv.wiki?.image, undefined);
+  assert.deepEqual(dv.sources, []);
+  assert.equal((await demo.service.vehicle('w1', 'demo1', 0)).accuracy, undefined, 'Bus: unbekannt');
+  assert.equal((await demo.service.vehicleImage('w1', 'demo1', re)).status, 404);
+  assert.deepEqual(demo.seen, []);
+});
+
+test('Nerd-Modus in der einfachen Ansicht: Text mit Fahrzeug und geschätzter Position, Schalter', async () => {
+  const { service } = nerdSetup();
+  const share = await service.createShare('w1', 'trip1', {});
+  const result = await service.shared(share.token);
+  const on = renderSharedLite(result, 'de', { nerd: { on: true, toggleUrl: '/r/t/lite', guess: service.vehicleGuess } });
+  assert.match(on, /Fahrzeug: ICE 4 \(typisch für diese Linie\)/);
+  assert.match(on, /Position: (Zwischen|Hält in) .+ \(geschätzt aus Fahrplan und Echtzeit\)/);
+  assert.match(on, /<p class="nerd">Position: Noch nicht abgefahren/, 'ohne Fahrzeug nur die Position');
+  assert.ok(!on.includes('Fahrzeug unbekannt'));
+  assert.match(on, /<a href="\/r\/t\/lite">Nerd-Modus ausschalten<\/a>/);
+  assert.ok(!/<img|<script/i.test(on));
+  const off = renderSharedLite(result, 'en', { nerd: { on: false, toggleUrl: '/r/t/lite?nerd=1', guess: service.vehicleGuess } });
+  assert.match(off, /Turn on nerd mode/);
+  assert.ok(!off.includes('Vehicle:'));
+  assert.ok(!renderSharedLite(result, 'de').includes('Nerd-Modus'), 'ohne Option kein Schalter');
+});
+
+test('Nerd-Modus: Positionstext', () => {
+  const i = i18n('de');
+  const j = demoJourney(Date.parse('2026-12-04T10:00:00Z'));
+  const bus = j.legs[0];
+  assert.match(positionText(i, estimatePosition(bus, Date.parse('2026-12-04T09:50:00Z'))), /^Noch nicht abgefahren \(Abfahrt \d\d:\d\d\)$/);
+  assert.equal(positionText(i, estimatePosition(bus, Date.parse('2026-12-04T10:01:00Z'))), 'Zwischen Testhaltestelle und Am Testweg, noch 2 Halte');
+  assert.equal(positionText(i, estimatePosition(bus, Date.parse('2026-12-04T11:00:00Z'))), 'Angekommen in Musterplatz');
+  assert.equal(positionText(i, undefined), '');
 });

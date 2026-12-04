@@ -400,3 +400,48 @@ export function vehicleSources(v: { guess?: VehicleGuess; wiki?: WikiProfile }):
   if (v.wiki?.image) ids.add('commons');
   return SOURCES.filter((s) => ids.has(s.id));
 }
+
+/** Fahrzeug-Anzeige eines Abschnitts, wie sie die Schnittstelle ausliefert (Bild nur über den eigenen Server) */
+export interface VehicleView {
+  /** Index des Abschnitts in `journey.legs` */
+  leg: number;
+  /** fehlt = nichts bekannt */
+  accuracy?: VehicleGuess['accuracy'];
+  /** Anzeigename, z. B. „ICE 4“, „S-Bahn-Triebzug 430“, „Regional-Express“ */
+  name?: string;
+  /** Baureihe, z. B. „412“ */
+  series?: string;
+  locomotive?: boolean;
+  /** Zugteile laut Wagenreihung (nur bei „exact“) */
+  groups?: { tz?: string; series?: string; name?: string; number?: string; destination?: string }[];
+  /** Steckbrief; `image` ohne Adresse – die Oberfläche lädt es über den eigenen Server */
+  wiki?: Omit<WikiProfile, 'image'> & { image?: Omit<VehicleImage, 'src'> };
+  sources: SourceRef[];
+  /** Testfahrt: feste Beispieldaten */
+  demo?: boolean;
+}
+
+/** Schätzung + Steckbrief → Anzeige (ohne Bildadresse) */
+export function vehicleView(leg: number, guess: VehicleGuess | undefined, wiki: WikiProfile | null | undefined): VehicleView {
+  const s = guess?.series;
+  const { image, ...text } = wiki ?? ({} as Partial<WikiProfile>);
+  return {
+    leg,
+    accuracy: guess?.accuracy,
+    name: s?.name ?? guess?.product?.name,
+    series: s?.id,
+    locomotive: s?.locomotive || undefined,
+    groups: guess?.groups?.map((g) => ({ tz: g.tz, series: g.series?.id, name: g.series?.name, number: g.number, destination: g.destination })),
+    wiki: wiki ? { ...(text as Omit<WikiProfile, 'image'>), image: image ? { width: image.width, height: image.height, credit: image.credit } : undefined } : undefined,
+    sources: vehicleSources({ guess, wiki: wiki ?? undefined }),
+  };
+}
+
+/** Testfahrt: typische Fahrzeuge der Demo-Linien (Bus/Tram ohne Angabe) */
+export function demoSeries(line: string | undefined): SeriesInfo | undefined {
+  const l = line?.trim() ?? '';
+  if (/^RE\b|^RB\b/.test(l)) return SERIES['1440'];
+  if (/^S\s?\d/.test(l)) return SERIES['430'];
+  if (/^IC\b/.test(l)) return SERIES['4110'];
+  return undefined;
+}

@@ -1359,3 +1359,98 @@
 .rb-alts.manual .rb-alts-title {
   color: var(--rb-text);
 }
+
+/* ---------- Nerd-Modus ---------- */
+
+.rb-vehicle {
+  flex-basis: 100%;
+  font-weight: 400;
+  color: var(--rb-text);
+}
+
+.rb-vehicle summary {
+  cursor: pointer;
+  padding: 2px 0;
+}
+
+.rb-vehicle-pos {
+  margin: 4px 0;
+}
+
+.rb-vehicle-card {
+  display: grid;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--rb-line);
+  border-radius: 10px;
+  background: var(--rb-card);
+}
+
+.rb-vehicle-card p {
+  margin: 0;
+}
+
+.rb-vehicle-name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+}
+
+.rb-vehicle-acc {
+  font-size: 0.8em;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--rb-line);
+  color: var(--rb-muted);
+}
+
+.rb-vehicle-acc.acc-exact {
+  border-color: var(--rb-on);
+  color: var(--rb-on);
+}
+
+.rb-vehicle-photo {
+  margin: 0;
+}
+
+.rb-vehicle-photo img {
+  display: block;
+  width: 100%;
+  max-width: 480px;
+  height: auto;
+  border-radius: 8px;
+  background: var(--rb-line);
+}
+
+.rb-vehicle-photo figcaption {
+  margin-top: 2px;
+  font-size: 0.85em;
+}
+
+.rb-vehicle-wiki p + p {
+  margin-top: 4px;
+}
+
+.rb-vehicle-card a,
+.rb-credits a {
+  color: inherit;
+}
+
+.rb-credits {
+  margin: 8px 0;
+}
+
+.rb-credits summary {
+  cursor: pointer;
+}
+
+.rb-credits ul {
+  margin: 4px 0 0;
+  padding-left: 1.2em;
+}
+
+.rb-credits li {
+  margin: 2px 0;
+}

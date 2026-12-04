@@ -3,12 +3,23 @@
  *
  * /api/auth/*      Passkey-Anmeldung (Rate-Limit pro IP)
  * /api/journey/*   Reisebegleitung (nur angemeldet) – siehe src/server/handler.ts
- * /r/<token>       Teilen-Link ohne Anmeldung: Seite, /data (JSON), /avatar (Foto), /lite (ohne JavaScript)
+ * /r/<token>       Teilen-Link ohne Anmeldung: Seite, /data (JSON), /avatar (Foto), /lite (ohne JavaScript, ?nerd=1),
+ *                  /vehicle/<k> und /vehicle/<k>/image (Nerd-Modus)
  * sonst            Oberfläche (Assets, SPA)
  * Cron (jede Minute): laufende Reisen mit Echtzeit auffrischen
  */
 import { Hono, type Context } from 'hono';
-import { createJourneyService, d1Store, handleJourneyRequest, handleSharedAvatar, handleSharedRequest, renderSharedLite, type JourneyService } from '../../src/server/index.ts';
+import {
+  createJourneyService,
+  d1Store,
+  handleJourneyRequest,
+  handleSharedAvatar,
+  handleSharedRequest,
+  handleSharedVehicle,
+  handleSharedVehicleImage,
+  renderSharedLite,
+  type JourneyService,
+} from '../../src/server/index.ts';
 import * as auth from './auth.ts';
 import { contactOk, VERSION } from './config.ts';
 
@@ -170,12 +181,34 @@ app.get('/r/:token/avatar', async (c) => {
   return res;
 });
 
+app.get('/r/:token/vehicle/:leg', async (c) => {
+  const s = journeyService(c.env);
+  if (!s) return c.json({ error: 'no-contact' }, 503);
+  const res = await handleSharedVehicle(s, c.req.param('token'), c.req.param('leg'));
+  if (res.status === 404 && (await limited(c))) return c.json({ error: 'rate-limited' }, 429);
+  return res;
+});
+
+app.get('/r/:token/vehicle/:leg/image', async (c) => {
+  const s = journeyService(c.env);
+  if (!s) return c.json({ error: 'no-contact' }, 503);
+  const res = await handleSharedVehicleImage(s, c.req.param('token'), c.req.param('leg'));
+  if (res.status === 404 && (await limited(c))) return c.json({ error: 'rate-limited' }, 429);
+  return res;
+});
+
 app.get('/r/:token/lite', async (c) => {
   const s = journeyService(c.env);
   if (!s) return c.text('Not configured', 503);
   const result = await s.shared(c.req.param('token'));
   if (result.status === 'not-found' && (await limited(c))) return c.text('Too many requests', 429);
-  return c.body(renderSharedLite(result, langOf(c), { fullUrl: `/r/${encodeURIComponent(c.req.param('token'))}` }), result.status === 'ok' ? 200 : result.status === 'expired' ? 410 : 404, {
+  const base = `/r/${encodeURIComponent(c.req.param('token'))}`;
+  const nerd = c.req.query('nerd') === '1';
+  const html = renderSharedLite(result, langOf(c), {
+    fullUrl: base,
+    nerd: s.vehicleGuess ? { on: nerd, toggleUrl: nerd ? `${base}/lite` : `${base}/lite?nerd=1`, guess: s.vehicleGuess } : undefined,
+  });
+  return c.body(html, result.status === 'ok' ? 200 : result.status === 'expired' ? 410 : 404, {
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-store',
     // nur Inline-CSS, kein Skript (alte Browser, Kindle)

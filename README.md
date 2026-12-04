@@ -176,26 +176,42 @@ const { journey: live } = await refreshJourney(journey, (tripId) => client.trip(
 console.log(progress(live).phase, transfers(live));
 ```
 
-### Nerd-Modus (in Arbeit)
+### Nerd-Modus
 
-Fahrzeug, geschätzte Position und Steckbrief zu einem Abschnitt – Bausteine, Oberfläche folgt:
+Schalter „🤓 Nerd-Modus“ unter der Reiseliste bzw. auf Teilen-Links (gemerkt nur im jeweiligen Browser). Eingeschaltet hat
+jede Fahrt einen aufklappbaren Bereich „Fahrzeug & Position“:
 
-- `reisebegleitung`: `guessVehicle` (Wagenreihung → eigene Tabelle → Gattung, mit Kennzeichnung `exact`/`typical`/`product`),
-  `typicalTable` (Zeilen „Linie/Betreiber → typische Baureihe“, kommen von der einbindenden App), `seriesFromUic`
-  (Baureihe aus der UIC-Nummer), `parseVehicleSequence`, `estimatePosition` (nur aus Fahrplan + Echtzeit, immer
-  „geschätzt“), `SOURCES`/`vehicleSources` für Nachweise.
-- `reisebegleitung/server`: `createVehicleLookup({ userAgent, cache, fetchSequence? })` mit
-  `wiki()` (Wikipedia-Steckbrief, Bild aus Wikidata `P18`, Urheber und Lizenz aus Wikimedia Commons – **ohne vollständigen
-  Nachweis kein Bild**), `image()` (Durchreiche nur für Commons-Vorschaubilder von `upload.wikimedia.org` bzw.
-  `thumb.wikimedia.org`, damit Betrachter nichts direkt von Dritten laden) und `coachSequence()` (nur mit eingereichter
-  Quelle `fetchSequence`, sonst leer).
+- **Position:** sofort, nur aus Fahrplan und Echtzeit berechnet und immer als „geschätzt“ gekennzeichnet (keine GPS-Daten).
+- **Fahrzeug:** erst beim Aufklappen ein Abruf. Kennzeichnung „laut Wagenreihung“ (nur mit eingereichter Quelle),
+  „typisch für diese Linie“ (Tabelle der einbindenden App) oder „nur die Zuggattung ist bekannt“.
+- **Steckbrief:** Anfang des Artikels aus der deutschsprachigen Wikipedia (CC BY-SA 4.0, mit Link) und Foto aus
+  Wikimedia Commons mit Urheber, Lizenz und Dateiseite direkt darunter – **ohne vollständigen Nachweis kein Foto**.
+  Das Foto kommt über den eigenen Server, Betrachter laden nichts direkt von Wikimedia.
+- **„Quellen & Lizenzen“** (aufklappbar unten): alle genutzten externen Projekte mit Link und Bedingungen; eigene Quellen
+  der App über `extraSources` (`JourneyView`, `SharedView`, `Credits`).
+- **Einfache Ansicht** (`/lite?nerd=1`): Fahrzeug und geschätzte Position als Text, ohne Bild und ohne Abrufe.
+- **Testhaltestelle:** feste Beispieldaten, es wird nichts abgefragt.
 
-Nur auf Anfrage abrufen (Aufklappen), nicht im Minuten-Cron.
+Einbinden:
+
+- `createJourneyService({ …, vehicle: { typical: [{ line: /^S\s?\d$/, operator: /Rhein-Main/, series: '430' }] } })`;
+  `vehicle: false` schaltet den Nerd-Modus ab. Tabelle über `typicalTable` (Zeilen Linie/Betreiber → Baureihe aus `SERIES`/
+  `LOCOMOTIVES` oder eigener Eintrag); regionales Wissen gehört in die App, nicht ins Paket.
+- Schnittstelle: `GET /trips/<id>/legs/<k>/vehicle` und `…/vehicle/image` (in `handleJourneyRequest`, für alle, die die
+  Reisen sehen). Teilen-Links: `handleSharedVehicle(service, token, k)` und `handleSharedVehicleImage(service, token, k)`
+  unter `/r/<token>/vehicle/<k>` bzw. `/r/<token>/vehicle/<k>/image` einhängen (Standardadresse von `SharedView`, sonst
+  `vehicleUrl`; `vehicleUrl={null}` blendet den Schalter aus). Lite: `renderSharedLite(…, { nerd: { on, toggleUrl,
+  guess: service.vehicleGuess } })`.
+- Bausteine: `guessVehicle`, `typicalTable`, `seriesFromUic`, `parseVehicleSequence`, `estimatePosition`, `vehicleView`,
+  `SOURCES`/`vehicleSources`; Server: `createVehicleLookup({ userAgent, cache, fetchSequence? })` mit `wiki()`, `image()`
+  (Durchreiche nur für Commons-Vorschaubilder von `upload.wikimedia.org` bzw. `thumb.wikimedia.org`) und `coachSequence()`.
+
+Last: Abrufe nur beim Aufklappen (nie im Minuten-Cron), Steckbrief 7 Tage und Fotos 30 Tage im Cache.
 
 **Wagenreihung:** Es gibt keine frei nutzbare Quelle. Die inoffizielle bahn.de-Schnittstelle lehnte im Spike (2026-12-04)
 jede Anfrage mit 403 `OPS_BLOCKED` ab (Bot-Schutz), die offizielle DB-API RIS::Transports ist Eisenbahnverkehrsunternehmen
 vorbehalten. Das Paket fragt deshalb selbst keine Wagenreihung ab – Standard ist „typisch“ bzw. die Gattung. Wer berechtigt
-ist, reicht eine Quelle als `fetchSequence` ein.
+ist, reicht eine Quelle als `vehicle.fetchSequence` ein.
 
 ## App-Icon
 
