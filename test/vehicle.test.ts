@@ -397,3 +397,21 @@ test('RMV-Tabelle: echte Transitous-Namen → typisches Fahrzeug mit Nachweis', 
   assert.equal(typicalTablesFrom(' RMV , gibtsnicht').length, TYPICAL_RMV.length);
   assert.deepEqual(typicalTablesFrom(undefined), []);
 });
+
+test('Ausgewählte Fotos statt Wikidata-Standardbild (z. B. Regio-Twindexx statt IC)', async () => {
+  const { CURATED_IMAGES } = await import('../src/core/vehicle.ts');
+  const asked: string[] = [];
+  const fake = (async (input: string) => {
+    const url = String(input);
+    if (url.includes('/page/summary/')) return json({ type: 'standard', title: 'Bombardier Twindexx Vario', extract: 'Text', wikibase_item: 'Q687696' });
+    if (url.includes('EntityData')) return assert.fail('Wikidata nicht nötig bei ausgewähltem Foto');
+    if (url.startsWith('https://commons.wikimedia.org/w/api.php')) {
+      asked.push(new URL(url).searchParams.get('titles') ?? '');
+      return json(fixture('commons-ice-4.json'));
+    }
+    return json({}, 404);
+  }) as unknown as typeof fetch;
+  const w = await createVehicleLookup({ userAgent: 't', cache: null, fetch: fake }).wiki('Bombardier Twindexx Vario');
+  assert.deepEqual(asked, [`File:${CURATED_IMAGES['Bombardier Twindexx Vario']}`]);
+  assert.ok(w?.image);
+});
