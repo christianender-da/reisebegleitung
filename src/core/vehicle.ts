@@ -440,6 +440,14 @@ export const TYPICAL_SOURCES: SourceRef[] = [
     termsUrl: 'https://creativecommons.org/licenses/by-sa/4.0/deed.de',
   },
   {
+    id: 'wikipedia-th-linien',
+    name: 'Wikipedia – Liste der Eisenbahnlinien in Thüringen',
+    url: 'https://de.wikipedia.org/wiki/Liste_der_Eisenbahnlinien_in_Th%C3%BCringen',
+    use: { de: 'Typisches Fahrzeug je Linie', en: 'Typical vehicle per line' },
+    terms: { de: 'CC BY-SA 4.0', en: 'CC BY-SA 4.0' },
+    termsUrl: 'https://creativecommons.org/licenses/by-sa/4.0/deed.de',
+  },
+  {
     id: 'wikipedia-sbahn-mitteldeutschland',
     name: 'Wikipedia – S-Bahn Mitteldeutschland',
     url: 'https://de.wikipedia.org/wiki/S-Bahn_Mitteldeutschland',

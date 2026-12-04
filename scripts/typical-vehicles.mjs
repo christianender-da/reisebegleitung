@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Nerd-Modus (Reisebegleitung): typisches Fahrzeug je Linie aus Wikipedia-Linienlisten (Spalte „Fahrzeuge im
- * Regelbetrieb“, CC BY-SA 4.0): Rhein-Main-Verkehrsverbund und Sachsen-Anhalt (u. a. Halle/Merseburg, S-Bahn Mitteldeutschland).
+ * Regelbetrieb“, CC BY-SA 4.0): Rhein-Main-Verkehrsverbund, Sachsen-Anhalt (u. a. Halle/Merseburg, S-Bahn Mitteldeutschland)
+ * und Thüringen (u. a. Erfurt).
  *
  *   npm run typical                                  → schreibt alle src/core/typical-*.generated.ts
  *   node scripts/typical-vehicles.mjs --table=rmv    → nur eine Liste
@@ -19,12 +20,13 @@ const UA = 'reisebegleitung/typical-vehicles (+https://github.com/christianender
 const TABLES = {
   rmv: { page: 'Liste der Eisenbahnlinien im Rhein-Main-Verkehrsverbund', out: 'typical-rmv.generated.ts', name: 'RMV', sbahn: { 'S-Bahn Rhein-Main': 'S-Bahn Rhein-Main' } },
   'sachsen-anhalt': { page: 'Liste der Eisenbahnlinien in Sachsen-Anhalt', out: 'typical-st.generated.ts', name: 'ST', sbahn: {} },
+  thueringen: { page: 'Liste der Eisenbahnlinien in Thüringen', out: 'typical-th.generated.ts', name: 'TH', sbahn: {} },
 };
 const API = 'https://de.wikipedia.org/w/api.php';
 
 /**
  * Betreiber laut Wikipedia → Muster für `agencyName` bei Transitous (geprüft an Abfahrten Darmstadt/Frankfurt Hbf und
- * Halle (Saale)/Merseburg Hbf, 2026-12-04)
+ * Halle (Saale)/Merseburg Hbf und Erfurt Hbf, 2026-12-04)
  */
 const OPERATORS = [
   [/^abellio/i, '^Abellio'],
@@ -34,6 +36,11 @@ const OPERATORS = [
   [/^HANS/, 'HANS'],
   [/^ODEG/, 'ODEG|Ostdeutsche Eisenbahn'],
   [/Länderbahn/, 'Länderbahn'],
+  [/^Süd-Thüringen-Bahn/, 'Süd-Thüringen-Bahn'],
+  [/^DB Regio Nord$/, '^DB Regio AG Nord(?!ost)'],
+  [/^DB Regio$/, '^DB Regio AG'],
+  [/^City-Bahn Chemnitz/, 'City-Bahn'],
+  [/^Oberweißbacher/, 'Oberweißbacher'],
   [/^DB Regio Mitte/, '^DB Regio AG Mitte'],
   [/^DB Regio Bayern/, '^DB Regio AG Bayern'],
   [/^DB RegioNetz Westfrankenbahn/, 'Westfrankenbahn|^DB Regio AG Bayern'],

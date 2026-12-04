@@ -1,12 +1,14 @@
 /**
  * Typisches Fahrzeug je Linie aus Linienlisten (z. B. Wikipedia „Fahrzeuge im Regelbetrieb“) → `TypicalRow` für
- * `guessVehicle`/`typicalTable`. Listen für Rhein-Main und Sachsen-Anhalt liegen erzeugt bei (`npm run typical`);
- * einbindende Apps schalten sie ein (`createJourneyService({ vehicle: { typical: [...TYPICAL_RMV, ...TYPICAL_ST] } })`,
- * eigenständige App: `TYPICAL_TABLES="rmv,sachsen-anhalt"`).
+ * `guessVehicle`/`typicalTable`. Listen für Rhein-Main, Sachsen-Anhalt und Thüringen liegen erzeugt bei (`npm run typical`);
+ * einbindende Apps schalten sie ein (`createJourneyService({ vehicle: { typical: [...TYPICAL_RMV, ...TYPICAL_ST, ...TYPICAL_TH] } })`,
+ * eigenständige App: `TYPICAL_TABLES="rmv,sachsen-anhalt,thueringen"`). Bei gleicher Linie und gleichem Betreiber gewinnt
+ * die zuerst genannte Tabelle.
  */
 import { LOCOMOTIVES, SERIES, type SeriesInfo, type TypicalRow } from './vehicle.ts';
 import { TYPICAL_RMV_LINES } from './typical-rmv.generated.ts';
 import { TYPICAL_ST_LINES } from './typical-st.generated.ts';
+import { TYPICAL_TH_LINES } from './typical-th.generated.ts';
 
 export interface TypicalLine {
   /** Linie wie in der Liste, z. B. „RB 68“ */
@@ -97,8 +99,21 @@ export const TYPICAL_ST: TypicalRow[] = [
   ...withDetails(typicalFromLines(ST_EXTRA_LINES, 'wikipedia-sbahn-mitteldeutschland'), ST_EXTRA_LINES, ST_EXTRA_DETAILS),
 ];
 
+/**
+ * Thüringen: Fotos in den Farben der Betreiber (geprüft per Bilderbogen 2026-12-04, Nachweis vollständig).
+ * Regio-Shuttle RS1 der Erfurter Bahn (Erfurt Hbf) und der Süd-Thüringen-Bahn (Eisenach); Abellio-Talent 2 wie oben.
+ */
+export const TH_DETAILS: TypicalDetail[] = [
+  { operator: 'Erfurter Bahn', wiki: 'Stadler Regio-Shuttle RS 1', image: 'Erfurt Hbf EB VT 009 1.jpg' },
+  { operator: 'Süd-Thüringen-Bahn', wiki: 'Stadler Regio-Shuttle RS 1', image: 'Eisenach (Thüringen). Triebwagen VT 121 der Süd-Thüringen-Bahn GmbH (STB).jpg' },
+  { operator: '^Abellio', wiki: 'Bombardier Talent 2', image: 'Abellio 9442 104.jpg' },
+];
+
+/** Thüringen (u. a. Erfurt), aus der Wikipedia-Liste der Eisenbahnlinien in Thüringen */
+export const TYPICAL_TH: TypicalRow[] = withDetails(typicalFromLines(TYPICAL_TH_LINES, 'wikipedia-th-linien'), TYPICAL_TH_LINES, TH_DETAILS);
+
 /** eingebaute Tabellen für `TYPICAL_TABLES` (eigenständige App), kommagetrennt */
-export const TYPICAL_TABLES: Record<string, TypicalRow[]> = { rmv: TYPICAL_RMV, 'sachsen-anhalt': TYPICAL_ST };
+export const TYPICAL_TABLES: Record<string, TypicalRow[]> = { rmv: TYPICAL_RMV, 'sachsen-anhalt': TYPICAL_ST, thueringen: TYPICAL_TH };
 
 export function typicalTablesFrom(names: string | undefined): TypicalRow[] {
   return (names ?? '')
