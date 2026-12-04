@@ -31,9 +31,13 @@ import {
   SOURCES,
   type SourceRef,
   type VehicleView,
+  dhidFromStopId,
+  isDemoStop,
+  type NearbyView,
+  type StationView,
 } from '../core/index.ts';
 import type { ShareInfo, SharedTripView, TripView } from '../server/service.ts';
-import { JourneyApiError, type JourneyApi } from './api.ts';
+import { JourneyApiError, stationQuery, type JourneyApi } from './api.ts';
 import { prepareAvatar, preparePhoto } from './avatar.ts';
 import { MissedIcon, VehicleIcon, WalkerIcon, walkPace } from './icons.tsx';
 import { i18n, trackText, type I18n, type Key, type Lang } from './i18n.ts';
@@ -52,7 +56,16 @@ interface VehicleSource {
     identify(tripId: string, leg: number, image: string): Promise<{ vehicle: VehicleView; result: { reason?: string } | null; saved: boolean }>;
   };
 }
+/** Bahnhöfe im Nerd-Modus: Steckbrief, Foto, Umgebung */
+interface StationSource {
+  load(q: StationQ): Promise<StationView>;
+  image(q: StationQ): string;
+  nearby(lat: number, lon: number): Promise<NearbyView>;
+}
+type StationQ = { dhid?: string; eva?: string };
+
 const Ctx = createContext<{
+  station?: StationSource;
   api: JourneyApi;
   i: I18n;
   shareUrl: (token: string) => string;
@@ -350,9 +363,16 @@ export function JourneyView({ api, canEdit, lang = 'de', refreshMs = 60_000, sha
         : undefined,
     [api, canEdit],
   );
+  const station = useMemo<StationSource | undefined>(
+    () =>
+      api.station && api.stationImageUrl && api.stationNearby
+        ? { load: (q) => api.station!(q), image: (q) => api.stationImageUrl!(q), nearby: (lat, lon) => api.stationNearby!(lat, lon) }
+        : undefined,
+    [api],
+  );
   const ctx = useMemo(
-    () => ({ api, i, shareUrl, avatar: avatarVersion ? api.avatarUrl(avatarVersion) : undefined, nerd: nerd && !!vehicle, vehicle }),
-    [api, i, shareUrl, avatarVersion, nerd, vehicle],
+    () => ({ api, i, shareUrl, avatar: avatarVersion ? api.avatarUrl(avatarVersion) : undefined, nerd: nerd && !!vehicle, vehicle, station }),
+    [api, i, shareUrl, avatarVersion, nerd, vehicle, station],
   );
   useTick(30_000);
 
@@ -629,7 +649,7 @@ function altTitle(i: I18n, a: NonNullable<AnyTrip['alternatives']>) {
  */
 function Whereabouts({ j, now, boarding, detailed = false, tripId }: { j: Journey; now: number; boarding: Boarding; detailed?: boolean; tripId: string }) {
   const i = useI();
-  const { avatar, nerd, vehicle } = useContext(Ctx);
+  const { avatar, nerd, vehicle, station } = useContext(Ctx);
   const bs = boardingState(j, boarding, now);
   const p = progress(j, now, boarding);
   const ph = p.phase;
@@ -654,6 +674,7 @@ function Whereabouts({ j, now, boarding, detailed = false, tripId }: { j: Journe
           {planned ? i.time(planned) : '–'} <Delay d={kind === 'dep' ? depDelay(s) : arrDelay(s)} />
         </span>
         {extra && <span class="rb-where-extra">{extra}</span>}
+        {nerd && station && <StationDetails s={s} source={station} />}
       </li>,
     );
   };
@@ -1396,6 +1417,20 @@ export function SharedView({ dataUrl, avatarUrl, lang = 'de', liteUrl, refreshMs
         : undefined,
     [vBase],
   );
+  const sBase = vehicleUrl === null ? null : dataUrl.replace(/\/data$/, '/station');
+  const station = useMemo<StationSource | undefined>(() => {
+    if (!sBase) return undefined;
+    const get = async <T,>(u: string) => {
+      const res = await fetch(u, { credentials: 'omit' });
+      if (!res.ok) throw new Error(String(res.status));
+      return (await res.json()) as T;
+    };
+    return {
+      load: (q) => get<StationView>(`${sBase}?${stationQuery(q)}`),
+      image: (q) => `${sBase}/image?${stationQuery(q)}`,
+      nearby: (lat, lon) => get<NearbyView>(`${sBase}/nearby?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`),
+    };
+  }, [sBase]);
   const ctx = useMemo(
     () => ({
       api: noApi,
@@ -1404,9 +1439,10 @@ export function SharedView({ dataUrl, avatarUrl, lang = 'de', liteUrl, refreshMs
       compact,
       nerd: nerd && !!vehicle,
       vehicle,
+      station,
       avatar: version ? `${avatarUrl ?? dataUrl.replace(/\/data$/, '/avatar')}?v=${encodeURIComponent(version)}` : undefined,
     }),
-    [i, version, avatarUrl, dataUrl, compact, nerd, vehicle],
+    [i, version, avatarUrl, dataUrl, compact, nerd, vehicle, station],
   );
   const [state, setState] = useState<'loading' | 'ok' | 'expired' | 'not-found' | 'error'>('loading');
   useTick(30_000);
@@ -1813,5 +1849,170 @@ export function VehiclePanel({ load, imageUrl, lang = 'de' }: VehiclePanelProps)
         {data && data !== 'failed' && <VehicleCard v={data} image={data.wiki?.image ? `${imageUrl}${imageUrl.includes('?') ? '&' : '?'}t=${encodeURIComponent(data.wiki.title)}` : undefined} />}
       </div>
     </Ctx.Provider>
+  );
+}
+
+/** Bahnhof im Nerd-Modus (Start, Umstiege, Ziel): Steckbrief beim Aufklappen, Umgebung als eigener Abschnitt */
+function StationDetails({ s, source }: { s: Stopover; source: StationSource }) {
+  const i = useI();
+  const q = useMemo<StationQ>(() => ({ dhid: dhidFromStopId(s.stop.id), eva: s.irisRef?.eva }), [s.stop.id, s.irisRef?.eva]);
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState<StationView | null | 'failed' | 'none'>(null);
+  useEffect(() => {
+    if (!open || data) return;
+    let alive = true;
+    source
+      .load(q)
+      .then((v) => alive && setData(v.wiki || v.facts.opened || v.facts.tracks ? v : 'none'))
+      .catch((e) => alive && setData(String(e?.message ?? e).includes('404') || (e instanceof JourneyApiError && e.status === 404) ? 'none' : 'failed'));
+    return () => {
+      alive = false;
+    };
+  }, [open, data, source, q]);
+  if (isDemoStop(s.stop.id) || (!q.dhid && !q.eva)) return null;
+  return (
+    <details class="rb-station rb-small" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary class="rb-muted">🏛 {i.t('stationTitle')}</summary>
+      {open && !data && <p class="rb-muted">{i.t('loading')}</p>}
+      {data === 'failed' && <p class="rb-muted">{i.t('stationFailed')}</p>}
+      {data === 'none' && <p class="rb-muted">{i.t('stationNone')}</p>}
+      {data && typeof data === 'object' && (
+        <StationCard v={data} image={data.wiki?.image ? source.image(q) : undefined} nearby={() => {
+          const c = data.coord ?? (typeof s.stop.lat === 'number' && typeof s.stop.lon === 'number' ? { lat: s.stop.lat, lon: s.stop.lon } : null);
+          return c ? source.nearby(c.lat, c.lon) : Promise.reject(new Error('no-coord'));
+        }} />
+      )}
+    </details>
+  );
+}
+
+function StationCard({ v, image, nearby }: { v: StationView; image?: string; nearby: () => Promise<NearbyView> }) {
+  const i = useI();
+  const w = v.wiki;
+  const credit = w?.image?.credit;
+  const facts = [v.facts.opened ? i.t('stationOpened', { y: v.facts.opened }) : '', v.facts.tracks ? i.t('stationTracks', { n: v.facts.tracks }) : '', v.facts.heritage ? i.t('stationHeritage') : '']
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <div class="rb-vehicle-card rb-station-card">
+      <p class="rb-vehicle-name">
+        <strong>{v.name}</strong>
+      </p>
+      {facts && <p class="rb-muted">{facts}</p>}
+      {image && credit && (
+        <figure class="rb-vehicle-photo">
+          <img src={image} alt={v.name} loading="lazy" decoding="async" width={w?.image?.width} height={w?.image?.height} />
+          <figcaption class="rb-muted">
+            {credit.author && (
+              <>
+                {i.t('photoBy', { author: '' })}
+                {credit.authorUrl ? (
+                  <a href={credit.authorUrl} target="_blank" rel="noopener noreferrer">
+                    {credit.author}
+                  </a>
+                ) : (
+                  credit.author
+                )}
+                {' · '}
+              </>
+            )}
+            {credit.licenseUrl ? (
+              <a href={credit.licenseUrl} target="_blank" rel="noopener noreferrer">
+                {credit.license}
+              </a>
+            ) : (
+              credit.license
+            )}
+            {' · '}
+            <a href={credit.fileUrl} target="_blank" rel="noopener noreferrer">
+              Wikimedia Commons
+            </a>
+          </figcaption>
+        </figure>
+      )}
+      {w && (
+        <div class="rb-vehicle-wiki">
+          {w.description && <p class="rb-muted">{w.description}</p>}
+          <p>{w.extract}</p>
+          <p class="rb-muted">
+            {i.t('wikiText')},{' '}
+            <a href={WIKI_LICENSE.url} target="_blank" rel="noopener noreferrer">
+              {WIKI_LICENSE.name}
+            </a>
+            {' · '}
+            <a href={w.url} target="_blank" rel="noopener noreferrer">
+              {i.t('moreWiki')}
+            </a>
+          </p>
+        </div>
+      )}
+      <NearbyDetails load={nearby} />
+      {v.sources.length > 0 && (
+        <p class="rb-muted rb-vehicle-sources">
+          {i.t('dataFrom')}:{' '}
+          {v.sources.map((src, n) => (
+            <span key={src.id}>
+              {n > 0 && ' · '}
+              <a href={src.url} target="_blank" rel="noopener noreferrer">
+                {src.name}
+              </a>
+            </span>
+          ))}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Umgebung aus OpenStreetMap – eigener Abruf beim Aufklappen (erstes Mal langsam), Nachweis direkt darunter */
+function NearbyDetails({ load }: { load: () => Promise<NearbyView> }) {
+  const i = useI();
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState<NearbyView | null | 'failed'>(null);
+  useEffect(() => {
+    if (!open || data) return;
+    let alive = true;
+    load()
+      .then((v) => alive && setData(v))
+      .catch(() => alive && setData('failed'));
+    return () => {
+      alive = false;
+    };
+    // load ändert sich mit jedem Rendern der Karte – Abruf nur beim Aufklappen
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, data]);
+  return (
+    <details class="rb-nearby" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary class="rb-muted">📍 {i.t('nearbyTitle')}</summary>
+      {open && !data && <p class="rb-muted">{i.t('nearbyLoading')}</p>}
+      {data === 'failed' && <p class="rb-muted">{i.t('nearbyFailed')}</p>}
+      {data && data !== 'failed' && (
+        <>
+          {data.items.length === 0 ? (
+            <p class="rb-muted">{i.t('nearbyNone')}</p>
+          ) : (
+            <ul class="rb-nearby-list">
+              {data.items.map((x) => (
+                <li key={x.kind}>
+                  <span aria-hidden="true">{x.icon}</span>
+                  <a href={x.url} target="_blank" rel="noopener noreferrer">
+                    {i.t(`nearby_${x.kind}` as Key)}
+                    {x.name ? `: ${x.name}` : ''}
+                  </a>
+                  <span class="rb-muted">{x.distance} m</span>
+                  {x.openingHours && <span class="rb-muted rb-nearby-hours">{x.openingHours}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p class="rb-muted">
+            {i.t('nearbyHint')}{' '}
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
+              {i.t('osmCredit')}
+            </a>
+          </p>
+        </>
+      )}
+    </details>
   );
 }

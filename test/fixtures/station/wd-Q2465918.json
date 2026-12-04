@@ -1,0 +1,88 @@
+{
+ "entities": {
+  "Q2465918": {
+   "id": "Q2465918",
+   "labels": {
+    "de": {
+     "language": "de",
+     "value": "Hauptbahnhof"
+    }
+   },
+   "sitelinks": {
+    "dewiki": {
+     "title": "U-Bahnhof Hauptbahnhof (Frankfurt am Main)"
+    }
+   },
+   "claims": {
+    "P18": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P18",
+       "hash": "6074b6512edc58b2f0656e81004e7acc23dbd41c",
+       "datavalue": {
+        "value": "Mk Frankfurt Hbf 1.jpg",
+        "type": "string"
+       },
+       "datatype": "commonsMedia"
+      }
+     }
+    ],
+    "P625": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P625",
+       "hash": "dd54d2cfa8522a1e1217ae10877c07955e8edf96",
+       "datavalue": {
+        "value": {
+         "latitude": 50.1078,
+         "longitude": 8.66417,
+         "altitude": null,
+         "precision": 0.0001,
+         "globe": "http://www.wikidata.org/entity/Q2"
+        },
+        "type": "globecoordinate"
+       },
+       "datatype": "globe-coordinate"
+      }
+     }
+    ],
+    "P31": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P31",
+       "hash": "2b9d00c8d000702ee5c66b46e37b43095ccd3092",
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 22808403,
+         "id": "Q22808403"
+        },
+        "type": "wikibase-entityid"
+       },
+       "datatype": "wikibase-item"
+      }
+     },
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P31",
+       "hash": "d1187af66adb4668dac6b0f58c933cf38abb4ff1",
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 2175765,
+         "id": "Q2175765"
+        },
+        "type": "wikibase-entityid"
+       },
+       "datatype": "wikibase-item"
+      }
+     }
+    ]
+   }
+  }
+ }
+}

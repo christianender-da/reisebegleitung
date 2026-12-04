@@ -1,5 +1,5 @@
 /** Client für die HTTP-Schnittstelle (server/handler.ts), eingehängt unter `base` */
-import type { Journey, StopHit, Ticket, VehicleView } from '../core/index.ts';
+import type { Journey, NearbyView, StationView, StopHit, Ticket, VehicleView } from '../core/index.ts';
 import type { ShareInfo, TripView } from '../server/service.ts';
 
 export class JourneyApiError extends Error {
@@ -49,6 +49,10 @@ export interface JourneyApi {
   vehicle?(id: string, leg: number): Promise<VehicleView>;
   /** Adresse des Fotos dazu */
   vehicleImageUrl?(id: string, leg: number): string;
+  /** Nerd-Modus: Bahnhofs-Steckbrief, Foto, Umgebung (optional, damit eigene Umsetzungen nicht brechen) */
+  station?(q: { dhid?: string; eva?: string }): Promise<StationView>;
+  stationImageUrl?(q: { dhid?: string; eva?: string }): string;
+  stationNearby?(lat: number, lon: number): Promise<NearbyView>;
   /** eigene Angabe zur Fahrzeugnummer / entfernen / Foto auswerten */
   setVehicle?(id: string, leg: number, number: string): Promise<{ vehicle: VehicleView }>;
   clearVehicle?(id: string, leg: number): Promise<{ vehicle: VehicleView }>;
@@ -113,6 +117,9 @@ export function createJourneyApi(base: string, opts: ApiOptions = {}): JourneyAp
     },
     testPush: (lang) => call('/push/test', { body: { lang } }),
     vehicle: (id, leg) => call(`/trips/${encodeURIComponent(id)}/legs/${leg}/vehicle`),
+    station: (q) => call(`/stations?${stationQuery(q)}`),
+    stationImageUrl: (q) => `${root}/stations/image?${stationQuery(q)}`,
+    stationNearby: (lat, lon) => call(`/stations/nearby?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`),
     vehicleImageUrl: (id, leg) => `${root}/trips/${encodeURIComponent(id)}/legs/${leg}/vehicle/image`,
     setVehicle: (id, leg, number) => call(`/trips/${encodeURIComponent(id)}/legs/${leg}/vehicle`, { method: 'PUT', body: { number } }),
     clearVehicle: (id, leg) => call(`/trips/${encodeURIComponent(id)}/legs/${leg}/vehicle`, { method: 'DELETE' }),
@@ -132,4 +139,12 @@ export function createJourneyApi(base: string, opts: ApiOptions = {}): JourneyAp
         })}`,
       ),
   };
+}
+
+/** Abfrage-Teil für Bahnhöfe (nur gesetzte Werte) */
+export function stationQuery(q: { dhid?: string; eva?: string }): string {
+  const p = new URLSearchParams();
+  if (q.dhid) p.set('dhid', q.dhid);
+  if (q.eva) p.set('eva', q.eva);
+  return p.toString();
 }

@@ -1,0 +1,225 @@
+{
+ "entities": {
+  "Q165368": {
+   "id": "Q165368",
+   "labels": {
+    "de": {
+     "language": "de",
+     "value": "Frankfurt (Main) Hauptbahnhof"
+    }
+   },
+   "sitelinks": {
+    "dewiki": {
+     "title": "Frankfurt (Main) Hauptbahnhof"
+    }
+   },
+   "claims": {
+    "P18": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P18",
+       "hash": "f99578d53e69d1b888b40946f3d2455fd6eb368b",
+       "datavalue": {
+        "value": "Hauptbahnhof Frankfurt.jpg",
+        "type": "string"
+       },
+       "datatype": "commonsMedia"
+      }
+     }
+    ],
+    "P625": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P625",
+       "hash": "98628b88c51d28a0f65c5688a4d3ebf228efe55e",
+       "datavalue": {
+        "value": {
+         "latitude": 50.107256,
+         "longitude": 8.662616,
+         "altitude": null,
+         "precision": 1e-06,
+         "globe": "http://www.wikidata.org/entity/Q2"
+        },
+        "type": "globecoordinate"
+       },
+       "datatype": "globe-coordinate"
+      }
+     }
+    ],
+    "P1619": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P1619",
+       "hash": "00bb28879d22a5ee75e53a4c78b054fdf06aad7f",
+       "datavalue": {
+        "value": {
+         "time": "+1888-08-18T00:00:00Z",
+         "timezone": 0,
+         "before": 0,
+         "after": 0,
+         "precision": 11,
+         "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+        },
+        "type": "time"
+       },
+       "datatype": "time"
+      }
+     }
+    ],
+    "P1103": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P1103",
+       "hash": "da07cea6349ccdad04671388d2308bc4dd39fc79",
+       "datavalue": {
+        "value": {
+         "amount": "+25",
+         "unit": "1"
+        },
+        "type": "quantity"
+       },
+       "datatype": "quantity"
+      }
+     },
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P1103",
+       "hash": "2ae8c3aca20000ad7a1f1478dc9762abcfd46c4b",
+       "datavalue": {
+        "value": {
+         "amount": "+26",
+         "unit": "1"
+        },
+        "type": "quantity"
+       },
+       "datatype": "quantity"
+      }
+     }
+    ],
+    "P1435": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P1435",
+       "hash": "3a469a8ccae261842d1268fb041a4f2b678ce37d",
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 85171284,
+         "id": "Q85171284"
+        },
+        "type": "wikibase-entityid"
+       },
+       "datatype": "wikibase-item"
+      }
+     }
+    ],
+    "P833": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P833",
+       "hash": "88b9dc349072274625ce8c7b0678beb64b9f17e7",
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 871012,
+         "id": "Q871012"
+        },
+        "type": "wikibase-entityid"
+       },
+       "datatype": "wikibase-item"
+      }
+     },
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P833",
+       "hash": "61924cc81aa46cf2823de0c6aa4543811c461a83",
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 2465918,
+         "id": "Q2465918"
+        },
+        "type": "wikibase-entityid"
+       },
+       "datatype": "wikibase-item"
+      }
+     }
+    ],
+    "P138": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P138",
+       "hash": "b634d004f131873a4085a1a759fcb42246e42f2a",
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 122166308,
+         "id": "Q122166308"
+        },
+        "type": "wikibase-entityid"
+       },
+       "datatype": "wikibase-item"
+      }
+     }
+    ],
+    "P31": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P31",
+       "hash": "9421b9f5ff74cf0439c32f7ea7c22c34b2a2c8df",
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 1406904,
+         "id": "Q1406904"
+        },
+        "type": "wikibase-entityid"
+       },
+       "datatype": "wikibase-item"
+      }
+     },
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P31",
+       "hash": "5ba9a81a9a60ba71f766a7d8d54bfba9100f48d8",
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 2138274,
+         "id": "Q2138274"
+        },
+        "type": "wikibase-entityid"
+       },
+       "datatype": "wikibase-item"
+      }
+     }
+    ],
+    "P954": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P954",
+       "hash": "351108ba8a7f283ec28278f3adc7bf02db3cee89",
+       "datavalue": {
+        "value": "8000105",
+        "type": "string"
+       },
+       "datatype": "external-id"
+      }
+     }
+    ]
+   }
+  }
+ }
+}

@@ -6,3 +6,4 @@ export * from './webpush.ts';
 export * from './iris.ts';
 export * from './lite.ts';
 export * from './vehicle.ts';
+export * from './station.ts';

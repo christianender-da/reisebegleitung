@@ -1,0 +1,12 @@
+{
+ "type": "standard",
+ "title": "Darmstadt Hauptbahnhof",
+ "description": "Bahnhof in Deutschland",
+ "wikibase_item": "Q682529",
+ "extract": "Der Darmstädter Hauptbahnhof befindet sich in der Weststadt von Darmstadt und ist einer der größten Bahnhöfe im Personenfernverkehr der Deutschen Bahn in Hessen. Die Bahnanlage mit dem Empfangsgebäude, das Gestaltungselemente des Jugendstils hat, wurde 1912 eröffnet.",
+ "content_urls": {
+  "desktop": {
+   "page": "https://de.wikipedia.org/wiki/Darmstadt_Hauptbahnhof"
+  }
+ }
+}

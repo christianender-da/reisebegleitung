@@ -4,7 +4,7 @@
  * /api/auth/*      Passkey-Anmeldung (Rate-Limit pro IP)
  * /api/journey/*   Reisebegleitung (nur angemeldet) – siehe src/server/handler.ts
  * /r/<token>       Teilen-Link ohne Anmeldung: Seite, /data (JSON), /avatar (Foto), /lite (ohne JavaScript, ?nerd=1),
- *                  /vehicle/<k> und /vehicle/<k>/image (Nerd-Modus)
+ *                  /vehicle/<k> und /vehicle/<k>/image, /station, /station/image, /station/nearby (Nerd-Modus)
  * sonst            Oberfläche (Assets, SPA)
  * Cron (jede Minute): laufende Reisen mit Echtzeit auffrischen
  */
@@ -15,6 +15,7 @@ import {
   handleJourneyRequest,
   handleSharedAvatar,
   handleSharedRequest,
+  handleSharedStation,
   handleSharedVehicle,
   handleSharedVehicleImage,
   renderSharedLite,
@@ -200,6 +201,17 @@ app.get('/r/:token/vehicle/:leg/image', async (c) => {
   if (res.status === 404 && (await limited(c))) return c.json({ error: 'rate-limited' }, 429);
   return res;
 });
+
+// Nerd-Modus: Bahnhöfe (Steckbrief, Foto, Umgebung)
+for (const sub of ['', '/image', '/nearby']) {
+  app.get(`/r/:token/station${sub}`, async (c) => {
+    const s = journeyService(c.env);
+    if (!s) return c.json({ error: 'no-contact' }, 503);
+    const res = await handleSharedStation(s, c.req.param('token'), sub ? [sub.slice(1)] : [], c.req.raw);
+    if (res.status === 404 && (await limited(c))) return c.json({ error: 'rate-limited' }, 429);
+    return res;
+  });
+}
 
 app.get('/r/:token/lite', async (c) => {
   const s = journeyService(c.env);

@@ -1,0 +1,456 @@
+{
+ "elements": [
+  {
+   "type": "node",
+   "id": 700215883,
+   "lat": 49.8721794,
+   "lon": 8.6280264,
+   "tags": {
+    "amenity": "taxi",
+    "name": "Hauptbahnhof West"
+   }
+  },
+  {
+   "type": "node",
+   "id": 741625548,
+   "lat": 49.8725035,
+   "lon": 8.6305129,
+   "tags": {
+    "amenity": "toilets",
+    "fee": "yes",
+    "name": "WC Center",
+    "opening_hours": "06:00-22:00",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 741625608,
+   "lat": 49.8725032,
+   "lon": 8.6305619,
+   "tags": {
+    "name": "Kamps",
+    "opening_hours": "\"Noch nicht eröffnet\"",
+    "shop": "bakery",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 1630401270,
+   "lat": 49.8711078,
+   "lon": 8.62608,
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "24"
+   }
+  },
+  {
+   "type": "node",
+   "id": 1630401276,
+   "lat": 49.8713571,
+   "lon": 8.6268655,
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "8"
+   }
+  },
+  {
+   "type": "node",
+   "id": 1630401293,
+   "lat": 49.8715892,
+   "lon": 8.6272942,
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "32"
+   }
+  },
+  {
+   "type": "node",
+   "id": 1630401299,
+   "lat": 49.8715984,
+   "lon": 8.6274567,
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "32"
+   }
+  },
+  {
+   "type": "node",
+   "id": 1630401308,
+   "lat": 49.8716708,
+   "lon": 8.6274591,
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "32"
+   }
+  },
+  {
+   "type": "node",
+   "id": 1630401310,
+   "lat": 49.8718355,
+   "lon": 8.6277267,
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "7"
+   }
+  },
+  {
+   "type": "node",
+   "id": 1630401311,
+   "lat": 49.8718509,
+   "lon": 8.626814,
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "60"
+   }
+  },
+  {
+   "type": "node",
+   "id": 1630401319,
+   "lat": 49.8719935,
+   "lon": 8.6268187,
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "60"
+   }
+  },
+  {
+   "type": "node",
+   "id": 1831436820,
+   "lat": 49.8721482,
+   "lon": 8.6299373,
+   "tags": {
+    "name": "Le Crobag",
+    "opening_hours": "Mo-Su 05:00-20:00",
+    "shop": "bakery"
+   }
+  },
+  {
+   "type": "node",
+   "id": 2364548324,
+   "lat": 49.8726251,
+   "lon": 8.6310514,
+   "tags": {
+    "amenity": "atm",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 3664522686,
+   "lat": 49.870745,
+   "lon": 8.626604,
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "10"
+   }
+  },
+  {
+   "type": "node",
+   "id": 3664522687,
+   "lat": 49.8708973,
+   "lon": 8.6270482,
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "20"
+   }
+  },
+  {
+   "type": "node",
+   "id": 4004365794,
+   "lat": 49.8722751,
+   "lon": 8.6310182,
+   "tags": {
+    "amenity": "luggage_locker",
+    "capacity": "72",
+    "fee": "yes",
+    "name": "Gepäckschließfächer EGB"
+   }
+  },
+  {
+   "type": "node",
+   "id": 4152147489,
+   "lat": 49.8725165,
+   "lon": 8.6307984,
+   "tags": {
+    "name": "Kaiser Biobäckerei",
+    "opening_hours": "Mo-Fr 06:00-20:00; Sa 07:00-20:00; Su 08:00-20:00",
+    "shop": "bakery",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 4710547239,
+   "lat": 49.8726002,
+   "lon": 8.628838,
+   "tags": {
+    "amenity": "atm",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 9916451657,
+   "lat": 49.8704898,
+   "lon": 8.6272502,
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "8"
+   }
+  },
+  {
+   "type": "node",
+   "id": 9916451661,
+   "lat": 49.8705869,
+   "lon": 8.6270349,
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "22"
+   }
+  },
+  {
+   "type": "node",
+   "id": 9916451662,
+   "lat": 49.8706439,
+   "lon": 8.6270913,
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "22"
+   }
+  },
+  {
+   "type": "node",
+   "id": 11442944672,
+   "lat": 49.8707549,
+   "lon": 8.6282859,
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "14"
+   }
+  },
+  {
+   "type": "node",
+   "id": 12258198253,
+   "lat": 49.8719945,
+   "lon": 8.6278192,
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "28",
+    "fee": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 13085262878,
+   "lat": 49.8723452,
+   "lon": 8.6303112,
+   "tags": {
+    "amenity": "toilets",
+    "fee": "yes",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 13909854687,
+   "lat": 49.8740341,
+   "lon": 8.6278158,
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "13"
+   }
+  },
+  {
+   "type": "node",
+   "id": 13909878004,
+   "lat": 49.8741425,
+   "lon": 8.6278162,
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "6"
+   }
+  },
+  {
+   "type": "way",
+   "id": 397656657,
+   "center": {
+    "lat": 49.8725224,
+    "lon": 8.6310783
+   },
+   "tags": {
+    "name": "Ditsch",
+    "opening_hours": "Mo-Fr 05:00-21:00; Sa 06:00-20:00; Su 07:00-20:00; PH off",
+    "shop": "bakery",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "way",
+   "id": 172474878,
+   "center": {
+    "lat": 49.8723272,
+    "lon": 8.628059
+   },
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "36"
+   }
+  },
+  {
+   "type": "way",
+   "id": 253655554,
+   "center": {
+    "lat": 49.8739877,
+    "lon": 8.6306027
+   },
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "55"
+   }
+  },
+  {
+   "type": "way",
+   "id": 397656664,
+   "center": {
+    "lat": 49.8726974,
+    "lon": 8.6309078
+   },
+   "tags": {
+    "name": "Yorma's",
+    "opening_hours": "Mo-Fr 05:00-23:00; Sa 06:00-23:15; Su,PH 07:00-23:00",
+    "shop": "convenience",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "way",
+   "id": 477193509,
+   "center": {
+    "lat": 49.872292,
+    "lon": 8.6297818
+   },
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "355",
+    "fee": "no",
+    "name": "Fahrradstation Darmstadt Hauptbahnhof",
+    "opening_hours": "24/7"
+   }
+  },
+  {
+   "type": "way",
+   "id": 477203086,
+   "center": {
+    "lat": 49.8725442,
+    "lon": 8.6286933
+   },
+   "tags": {
+    "amenity": "pharmacy",
+    "name": "Apotheke im Hauptbahnhof",
+    "opening_hours": "Mo-Fr 06:30-20:00; Sa 08:00-18:00; Su 10:00-18:00; PH off",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "way",
+   "id": 477203087,
+   "center": {
+    "lat": 49.8725824,
+    "lon": 8.6284067
+   },
+   "tags": {
+    "name": "REWE",
+    "opening_hours": "Mo-Sa 06:00-22:00; Su 10:00-20:00; PH off",
+    "shop": "supermarket",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "way",
+   "id": 477752154,
+   "center": {
+    "lat": 49.8725802,
+    "lon": 8.627897
+   },
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "25"
+   }
+  },
+  {
+   "type": "way",
+   "id": 540735282,
+   "center": {
+    "lat": 49.8724979,
+    "lon": 8.6299123
+   },
+   "tags": {
+    "name": "Le Crobag",
+    "opening_hours": "Mo-Su,PH 05:00-20:00",
+    "shop": "bakery",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "way",
+   "id": 541908879,
+   "center": {
+    "lat": 49.8723731,
+    "lon": 8.6283221
+   },
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "20"
+   }
+  },
+  {
+   "type": "way",
+   "id": 1546282929,
+   "center": {
+    "lat": 49.8721873,
+    "lon": 8.6309578
+   },
+   "tags": {
+    "amenity": "taxi"
+   }
+  },
+  {
+   "type": "way",
+   "id": 59758283,
+   "center": {
+    "lat": 49.8723103,
+    "lon": 8.632191
+   },
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "154",
+    "fee": "no"
+   }
+  },
+  {
+   "type": "way",
+   "id": 256665654,
+   "center": {
+    "lat": 49.8719075,
+    "lon": 8.6311531
+   },
+   "tags": {
+    "amenity": "taxi"
+   }
+  },
+  {
+   "type": "way",
+   "id": 1546282930,
+   "center": {
+    "lat": 49.8731879,
+    "lon": 8.6312566
+   },
+   "tags": {
+    "amenity": "bicycle_parking",
+    "capacity": "40"
+   }
+  }
+ ]
+}
