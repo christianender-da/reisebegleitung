@@ -24,6 +24,8 @@ export interface SeriesInfo {
   locomotive?: boolean;
   /** Herkunft eines „typisch“-Eintrags (Id aus `TYPICAL_SOURCES`) für den Nachweis */
   source?: string;
+  /** eigenes Foto (Dateiname bei Wikimedia Commons), wenn das Bild zum Artikel eine andere Variante zeigt */
+  image?: string;
 }
 
 /**
@@ -51,6 +53,7 @@ export const SERIES: Record<string, SeriesInfo> = Object.fromEntries(
       ['1440', 'Coradia Continental', 'Alstom Coradia Continental'],
       ['442', 'Talent 2', 'Bombardier Talent 2'],
       ['445', 'Twindexx Vario', 'Bombardier Twindexx Vario'],
+      ['446', 'Twindexx Vario', 'Bombardier Twindexx Vario'],
       ['462', 'Desiro HC', 'Siemens Desiro HC'],
       ['463', 'Mireo', 'Siemens Mireo'],
       ['427', 'FLIRT', 'Stadler Flirt'],
@@ -69,6 +72,28 @@ export const SERIES: Record<string, SeriesInfo> = Object.fromEntries(
     ] as [string, string, string][]
   ).map(([id, name, wiki]) => [id, { id, name, wiki }]),
 );
+
+/**
+ * Ausgewählte Fotos (Dateiname bei Wikimedia Commons) statt des Wikidata-Standardbilds (P18), wenn dieses eine andere
+ * Variante oder ein anderes Land zeigt. Geprüft am 2026-12-04 per Bilderbogen; Nachweis (Urheber, Lizenz) kommt wie
+ * immer aus Commons – ohne vollständigen Nachweis kein Bild.
+ */
+export const CURATED_IMAGES: Record<string, string> = {
+  // P18: weißer IC-Twindexx; hier: roter Regionalzug (Baureihe 445)
+  'Bombardier Twindexx Vario': 'J36 201 Bf Nürnberg Hbf, 445 083.jpg',
+  // P18: ungarischer MÁV-Talent; hier: DB-Baureihe 644
+  'Bombardier Talent': '644 557.jpg',
+  // P18: DR-Lackierung von 1990; hier: DB-Baureihe 143
+  'DR-Baureihe 243': '143 837.jpg',
+  // P18 und Artikelbild: Schweizer FLIRT; hier: DB-Regio-FLIRT 429 in Frankfurt
+  'Stadler Flirt': 'DB 429 616 Frankfurt 2304080903.jpg',
+  // P18 und Artikelbild: SBB-KISS; hier: DB-Intercity 2 (Baureihe 4110)
+  'Stadler KISS': 'Deutsche Bahn Intercity Stadler KISS Baureihe 4110.jpg',
+};
+
+// Baureihe 446: Twindexx für das Netz Main-Neckar-Ried (RE 60, RB 68, RE 70, seit 12/2017, 76 cm Einstieg) –
+// eigenes Foto statt des 445 aus Nürnberg (Hinweis Christian 2026-12-04)
+SERIES['446'].image = '446 025 auf der Riedbahn.jpg';
 
 /** Loks (Wagenzüge, z. B. IC mit Doppelstockwagen): eigene Tabelle, damit ein Wagenzug nach der Lok benannt werden kann */
 export const LOCOMOTIVES: Record<string, SeriesInfo> = Object.fromEntries(

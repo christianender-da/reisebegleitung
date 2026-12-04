@@ -721,3 +721,40 @@ test('Eigene Angabe per Foto: Nummer gelesen → exakt; nur Baureihe sicher → 
   for (const image of ['data:image/gif;base64,AAAA', 'http://x/y.jpg', 'data:image/jpeg;base64,' + 'A'.repeat(1_600_000)])
     await assert.rejects(service.identifyVehicle('w1', 'trip1', 0, { image }), /bad-request/);
 });
+
+test('Nerd-Modus: nur Zuggattung → Text ohne Foto (Bild zum Gattungs-Artikel zeigt irgendeinen Zug)', async () => {
+  const store = memoryStore();
+  const ok = (body: string) => new Response(body, { headers: { 'content-type': 'application/json' } });
+  const service = createJourneyService({
+    store,
+    userAgent: 'test/1 (+test@example.org)',
+    client: { ...fakeClient, trip: async () => null },
+    cache: null,
+    // jeder Steckbrief hat ein Bild (Fixtures ICE 4)
+    fetch: (async (input: string) => {
+      const url = String(input);
+      if (url.includes('/page/summary/')) return ok(vfix('wiki-summary-ice-4.json'));
+      if (url.includes('Special:EntityData/')) return ok(vfix('wikidata-Q324870-p18.json'));
+      if (url.startsWith('https://commons.wikimedia.org/w/api.php')) return ok(vfix('commons-ice-4.json'));
+      return new Response(new Uint8Array([0xff, 0xd8]), { headers: { 'content-type': 'image/jpeg' } });
+    }) as unknown as typeof fetch,
+    vehicle: { typical: [{ line: /^S\s?1$/, series: '430' }] },
+  });
+  const base = motisJourney(plan.itineraries[1]);
+  const j = shift(base, Date.now() - 10 * 60_000 - Date.parse(base.legs[0].from.plannedDeparture!));
+  const t = new Date().toISOString();
+  store.rows.push({ id: 'trip1', scope: 'w1', owner: 'me', ticket: 'spar', dticket: true, plannedJourney: j, journey: j, departAt: j.legs[0].from.plannedDeparture!, arriveAt: j.legs.at(-1)!.to.plannedArrival!, refreshedAt: t, createdAt: t, boarding: emptyBoarding(), alternatives: null });
+  // S6 ohne Tabelleneintrag → nur „S-Bahn“
+  const v = await service.vehicle('w1', 'trip1', 0);
+  assert.equal(v.accuracy, 'product');
+  assert.ok(v.wiki?.extract, 'Text bleibt');
+  assert.equal(v.wiki?.image, undefined, 'kein Foto');
+  assert.deepEqual(v.sources.map((s) => s.id), ['transitous', 'wikipedia']);
+  assert.equal((await service.vehicleImage('w1', 'trip1', 0)).status, 404);
+  // mit Tabelleneintrag („typisch“) bleibt das Foto
+  store.rows[0].journey = { ...j, legs: j.legs.map((l, k) => (k === 0 ? { ...l, line: 'S1' } : l)) };
+  const typ = await service.vehicle('w1', 'trip1', 0);
+  assert.equal(typ.accuracy, 'typical');
+  assert.ok(typ.wiki?.image);
+  assert.equal((await service.vehicleImage('w1', 'trip1', 0)).status, 200);
+});
