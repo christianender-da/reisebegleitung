@@ -2,9 +2,10 @@
  * Nerd-Modus: Fahrzeug (Baureihe, Triebzug), geschätzte Position, Steckbrief und Quellen.
  *
  * Nur reine Funktionen ohne Netz. Abrufe (Wagenreihung, Wikipedia/Wikidata/Commons) stehen in `server/vehicle.ts`.
- * Stand 2026-12-04: Wikipedia/Wikidata/Commons mit echten Antworten geprüft (test/fixtures/). Die Wagenreihung von
- * bahn.de antwortete im Spike vom Pi aus nur mit 403 `OPS_BLOCKED` – ihr Antwortformat ist weiter nach öffentlicher Doku
- * nachgebaut, die Baureihen-Erkennung deshalb bewusst tolerant (siehe `seriesFromUic`).
+ * Stand 2026-12-04: Wikipedia/Wikidata/Commons mit echten Antworten geprüft (test/fixtures/). Für die Wagenreihung gibt es
+ * keine frei nutzbare Quelle (bahn.de: 403 `OPS_BLOCKED`, DB RIS::Transports nur für Eisenbahnverkehrsunternehmen) –
+ * Standard ist deshalb „typisch“ (`typicalTable`) bzw. die Gattung. `parseVehicleSequence` bleibt für eine eingereichte
+ * Quelle; ihr Format ist nach öffentlicher Doku nachgebaut, die Baureihen-Erkennung bewusst tolerant (`seriesFromUic`).
  */
 import { allStops, arrTime, depTime, ms } from './journey.ts';
 import type { Leg, Stopover } from './types.ts';
@@ -168,6 +169,38 @@ export const PRODUCTS: { match: RegExp; name: string; wiki: string }[] = [
 
 export type TypicalTable = (leg: Pick<Leg, 'line' | 'mode' | 'operator'>) => SeriesInfo | undefined;
 
+/** Eine Zeile „Linie/Betreiber → typische Baureihe“; alle angegebenen Bedingungen müssen passen */
+export interface TypicalRow {
+  /** Linienbezeichnung, z. B. /^S\s?[1-9]$/ */
+  line?: RegExp;
+  /** Betreiber, z. B. /S-Bahn Rhein-Main/i */
+  operator?: RegExp;
+  mode?: Leg['mode'];
+  /** Baureihe aus `SERIES`/`LOCOMOTIVES` (z. B. „430“) oder eigener Eintrag */
+  series: string | SeriesInfo;
+}
+
+/**
+ * Tabelle „Linie/Betreiber → typische Baureihe“ für `guessVehicle`. Die Zeilen kommen von der einbindenden App (regionales
+ * Wissen, z. B. Straßenbahnen einer Stadt); erste passende Zeile gewinnt. Das Ergebnis heißt immer „typisch“, nie „exakt“.
+ */
+export function typicalTable(rows: TypicalRow[]): TypicalTable {
+  const all = { ...SERIES, ...LOCOMOTIVES };
+  return (leg) => {
+    const line = leg.line?.trim() ?? '';
+    const op = leg.operator?.trim() ?? '';
+    for (const r of rows) {
+      if (!r.line && !r.operator && !r.mode) continue;
+      if (r.line && !r.line.test(line)) continue;
+      if (r.operator && !r.operator.test(op)) continue;
+      if (r.mode && r.mode !== leg.mode) continue;
+      const s = typeof r.series === 'string' ? all[r.series] : r.series;
+      if (s) return s;
+    }
+    return undefined;
+  };
+}
+
 export interface VehicleGuess {
   accuracy: 'exact' | 'typical' | 'product';
   series?: SeriesInfo;
@@ -330,9 +363,9 @@ export const SOURCES: SourceRef[] = [
   },
   {
     id: 'db-wagenreihung',
-    name: 'Deutsche Bahn – Wagenreihung (bahn.de)',
+    name: 'Deutsche Bahn – Wagenreihung',
     url: 'https://www.bahn.de/service/fahrplaene/wagenreihung',
-    use: { de: 'Fahrzeuge und Baureihe am Reisetag (inoffiziell)', en: 'Vehicles and class on the day of travel (unofficial)' },
+    use: { de: 'Fahrzeuge und Baureihe am Reisetag (nur mit eingereichter Quelle)', en: 'Vehicles and class on the day of travel (only with a supplied source)' },
   },
   {
     id: 'wikipedia',

@@ -180,20 +180,22 @@ console.log(progress(live).phase, transfers(live));
 
 Fahrzeug, geschätzte Position und Steckbrief zu einem Abschnitt – Bausteine, Oberfläche folgt:
 
-- `reisebegleitung`: `parseVehicleSequence`, `seriesFromUic` (Baureihe aus der UIC-Nummer), `guessVehicle` (Wagenreihung →
-  eigene Tabelle → Gattung, mit Kennzeichnung `exact`/`typical`/`product`), `estimatePosition` (nur aus Fahrplan + Echtzeit,
-  immer „geschätzt“), `SOURCES`/`vehicleSources` für Nachweise.
-- `reisebegleitung/server`: `createVehicleLookup({ userAgent, cache, fetchSequence? })` mit `coachSequence()` (Wagenreihung von
-  bahn.de, inoffiziell, nur am Reisetag; bei Ablehnung `SequenceBlocked`, Abruf über `fetchSequence` austauschbar),
+- `reisebegleitung`: `guessVehicle` (Wagenreihung → eigene Tabelle → Gattung, mit Kennzeichnung `exact`/`typical`/`product`),
+  `typicalTable` (Zeilen „Linie/Betreiber → typische Baureihe“, kommen von der einbindenden App), `seriesFromUic`
+  (Baureihe aus der UIC-Nummer), `parseVehicleSequence`, `estimatePosition` (nur aus Fahrplan + Echtzeit, immer
+  „geschätzt“), `SOURCES`/`vehicleSources` für Nachweise.
+- `reisebegleitung/server`: `createVehicleLookup({ userAgent, cache, fetchSequence? })` mit
   `wiki()` (Wikipedia-Steckbrief, Bild aus Wikidata `P18`, Urheber und Lizenz aus Wikimedia Commons – **ohne vollständigen
-  Nachweis kein Bild**) und `image()` (Durchreiche nur für Commons-Vorschaubilder von `upload.wikimedia.org` bzw.
-  `thumb.wikimedia.org`, damit Betrachter nichts direkt von Dritten laden).
+  Nachweis kein Bild**), `image()` (Durchreiche nur für Commons-Vorschaubilder von `upload.wikimedia.org` bzw.
+  `thumb.wikimedia.org`, damit Betrachter nichts direkt von Dritten laden) und `coachSequence()` (nur mit eingereichter
+  Quelle `fetchSequence`, sonst leer).
 
 Nur auf Anfrage abrufen (Aufklappen), nicht im Minuten-Cron.
 
-Stand Spike 2026-12-04: Wikipedia, Wikidata und Commons mit echten Antworten geprüft (`test/fixtures/vehicle/`). Die
-Wagenreihung von bahn.de lehnte Anfragen eines Heimanschlusses mit 403 `OPS_BLOCKED` ab (Bot-Schutz) – ohne Wagenreihung
-bleibt es bei „typisch“ bzw. der Gattung.
+**Wagenreihung:** Es gibt keine frei nutzbare Quelle. Die inoffizielle bahn.de-Schnittstelle lehnte im Spike (2026-12-04)
+jede Anfrage mit 403 `OPS_BLOCKED` ab (Bot-Schutz), die offizielle DB-API RIS::Transports ist Eisenbahnverkehrsunternehmen
+vorbehalten. Das Paket fragt deshalb selbst keine Wagenreihung ab – Standard ist „typisch“ bzw. die Gattung. Wer berechtigt
+ist, reicht eine Quelle als `fetchSequence` ein.
 
 ## App-Icon
 

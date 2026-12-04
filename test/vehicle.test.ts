@@ -11,16 +11,17 @@ import {
   PRODUCTS,
   SERIES,
   seriesFromUic,
+  typicalTable,
   vehicleSources,
 } from '../src/core/vehicle.ts';
-import { cleanThumbUrl, createVehicleLookup, isWikimediaThumb, SequenceBlocked, sequenceUrl, validSequenceQuery } from '../src/server/vehicle.ts';
+import { cleanThumbUrl, createVehicleLookup, isWikimediaThumb, SequenceBlocked, validSequenceQuery } from '../src/server/vehicle.ts';
 import type { CacheLike } from '../src/server/store.ts';
 import type { Leg } from '../src/core/types.ts';
 
 /*
- * Wagenreihung: weiter nach öffentlicher Doku NACHGEBAUT – im Spike 2026-12-04 antwortete bahn.de vom Pi aus nur mit
- * 403 `OPS_BLOCKED` (test/fixtures/vehicle/bahn-wagenreihung-403-ops-blocked.json). Wikipedia/Wikidata/Commons: echte
- * Antworten aus dem Spike unter test/fixtures/vehicle/ (gekürzt).
+ * Wagenreihung: nach öffentlicher Doku NACHGEBAUT – es gibt keine frei nutzbare Quelle (Spike 2026-12-04: bahn.de 403
+ * `OPS_BLOCKED`), das Paket fragt nur eine eingereichte Quelle ab. Wikipedia/Wikidata/Commons: echte Antworten aus dem
+ * Spike unter test/fixtures/vehicle/ (gekürzt).
  */
 const SEQUENCE = {
   departurePlatform: '9',
@@ -151,13 +152,11 @@ test('Bildnachweis: HTML säubern, ohne Lizenz/Urheber kein Bild', () => {
   assert.equal(creditComplete({ author: 'Foo', fileUrl: 'https://c/x' }), false);
 });
 
-test('Wagenreihung: Adresse, Prüfung der Eingaben', () => {
+test('Wagenreihung: Prüfung der Eingaben', () => {
   const q = { category: 'ICE', number: '597', eva: '8000105', departure: '2026-12-04T10:00:00+01:00' };
   assert.equal(validSequenceQuery(q), true);
-  const u = new URL(sequenceUrl(q));
-  assert.equal(u.searchParams.get('date'), '2026-12-04');
-  assert.equal(u.searchParams.get('time'), '2026-12-04T09:00:00.000Z');
-  assert.equal(u.searchParams.get('administrationId'), '80');
+  assert.equal(validSequenceQuery({ ...q, administrationId: '8005KG' }), true);
+  assert.equal(validSequenceQuery({ ...q, administrationId: '80&x' }), false);
   assert.equal(validSequenceQuery({ ...q, eva: '80/../x' }), false);
   assert.equal(validSequenceQuery({ ...q, category: 'ICE&x=1' }), false);
 });
@@ -194,31 +193,59 @@ const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/ve
 
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
 
-test('Lookup: Wagenreihung direkt, gecacht; 403 → SequenceBlocked; eigener Abruf', async () => {
-  let calls = 0;
-  const cache = memCache();
-  const lookup = createVehicleLookup({
-    userAgent: 'test',
-    cache,
-    fetch: (async (url: string, init?: RequestInit) => {
-      calls++;
-      assert.match(String(url), /vehicle-sequence\?/);
-      assert.equal((init?.headers as Record<string, string>).Origin, 'https://www.bahn.de');
-      return json(SEQUENCE);
-    }) as typeof fetch,
-  });
+test('Lookup: ohne eingereichte Quelle keine Wagenreihung und kein Abruf bei bahn.de', async () => {
   const q = { category: 'ICE', number: '597', eva: '8000105', departure: '2026-12-04T10:00:00Z' };
+  const none = createVehicleLookup({ userAgent: 't', cache: null, fetch: (async () => assert.fail('kein Abruf')) as typeof fetch });
+  assert.deepEqual(await none.coachSequence(q), []);
+});
+
+test('Lookup: Wagenreihung aus eingereichter Quelle, gecacht; Ablehnung → SequenceBlocked', async () => {
+  let calls = 0;
+  const q = { category: 'ICE', number: '597', eva: '8000105', departure: '2026-12-04T10:00:00Z', administrationId: '80' };
+  const lookup = createVehicleLookup({
+    userAgent: 't',
+    cache: memCache(),
+    fetchSequence: async (got) => {
+      calls++;
+      assert.deepEqual(got, q);
+      return SEQUENCE;
+    },
+    fetch: (async () => assert.fail('kein direkter Abruf')) as typeof fetch,
+  });
   assert.equal((await lookup.coachSequence(q))[0].series?.id, '412');
   assert.equal((await lookup.coachSequence(q))[0].tz, '9004');
   assert.equal(calls, 1);
+  assert.deepEqual(await lookup.coachSequence({ ...q, eva: 'x' }), []);
 
-  // echte Antwort aus dem Spike (Bot-Schutz)
-  const blocked = createVehicleLookup({ userAgent: 't', cache: null, fetch: (async () => json(fixture('bahn-wagenreihung-403-ops-blocked.json'), 403)) as unknown as typeof fetch });
+  const ic2 = createVehicleLookup({ userAgent: 't', cache: null, fetchSequence: async () => IC2 });
+  assert.equal((await ic2.coachSequence(q))[0].series?.id, '146');
+
+  const blocked = createVehicleLookup({
+    userAgent: 't',
+    cache: null,
+    fetchSequence: async () => {
+      throw new SequenceBlocked('Quelle lehnt ab');
+    },
+  });
   await assert.rejects(blocked.coachSequence(q), SequenceBlocked);
+});
 
-  const viaOwn = createVehicleLookup({ userAgent: 't', cache: null, fetchSequence: async () => IC2, fetch: (async () => assert.fail('kein direkter Abruf')) as typeof fetch });
-  assert.equal((await viaOwn.coachSequence(q))[0].series?.id, '146');
-  assert.deepEqual(await viaOwn.coachSequence({ ...q, eva: 'x' }), []);
+test('Typisch: Tabelle Linie/Betreiber → Baureihe, erste passende Zeile, nie exakt', () => {
+  const table = typicalTable([
+    { line: /^S\s?[1-9]$/, operator: /S-Bahn Rhein-Main/i, series: '430' },
+    { line: /^RB\s?6[67]$/, series: '1440' },
+    { operator: /HLB/, mode: 'regional', series: { id: 'hlb-lint', name: 'Coradia LINT', wiki: 'Alstom Coradia LINT' } },
+    { series: '412' }, // ohne Bedingung → ignoriert
+  ]);
+  assert.equal(table({ line: 'S3', mode: 'suburban', operator: 'DB Regio AG S-Bahn Rhein-Main' })?.id, '430');
+  assert.equal(table({ line: 'S3', mode: 'suburban', operator: 'S-Bahn Stuttgart' }), undefined);
+  assert.equal(table({ line: 'RB 67', mode: 'regional' })?.name, 'Coradia Continental');
+  assert.equal(table({ line: 'RB 11', mode: 'regional', operator: 'HLB Hessenbahn' })?.id, 'hlb-lint');
+  assert.equal(table({ line: 'ICE 597', mode: 'highspeed' }), undefined);
+  const g = guessVehicle({ line: 'S3', mode: 'suburban', operator: 'S-Bahn Rhein-Main' }, [], table);
+  assert.equal(g?.accuracy, 'typical');
+  assert.equal(g?.series?.wiki, 'DB-Baureihe 430');
+  assert.equal(guessVehicle({ line: 'RE 4258', mode: 'regional' }, [], table)?.accuracy, 'product');
 });
 
 /** Echte Antworten (Spike 2026-12-04, gekürzt): Wikipedia-Summary, Wikidata P18, Commons imageinfo */

@@ -1,10 +1,12 @@
 /**
- * Nerd-Modus – Abrufe: Wagenreihung (bahn.de, inoffiziell, ohne Key), Wikipedia-Steckbrief, Bild aus Wikidata (P18)
- * mit Nachweis aus Wikimedia Commons, Bild-Durchreiche (Betrachter laden Bilder nur vom eigenen Server).
+ * Nerd-Modus – Abrufe: Wikipedia-Steckbrief, Bild aus Wikidata (P18) mit Nachweis aus Wikimedia Commons,
+ * Bild-Durchreiche (Betrachter laden Bilder nur vom eigenen Server), optional Wagenreihung.
  *
- * Nur auf Anfrage aufrufen (Aufklappen), nie im Minuten-Cron. Unteranfragen: Wagenreihung 1, Steckbrief bis zu 3 (lange gecacht).
- * Die Wagenreihung lässt sich austauschen (`fetchSequence`), z. B. für einen Abruf über einen eigenen Rechner, falls
- * bahn.de Anfragen aus Rechenzentren ablehnt.
+ * Wagenreihung: Es gibt keine frei nutzbare Quelle. bahn.de lehnt Abfragen ab (Spike 2026-12-04: 403 `OPS_BLOCKED`),
+ * DB RIS::Transports ist nur für Eisenbahnverkehrsunternehmen. Deshalb fragt das Paket selbst nichts ab; wer eine
+ * berechtigte Quelle hat, reicht sie als `fetchSequence` ein. Ohne sie bleibt es bei „typisch“ bzw. der Gattung.
+ *
+ * Nur auf Anfrage aufrufen (Aufklappen), nie im Minuten-Cron. Unteranfragen: Wagenreihung 0–1, Steckbrief bis zu 3 (lange gecacht).
  */
 import {
   creditComplete,
@@ -15,8 +17,6 @@ import {
   type WikiProfile,
 } from '../core/vehicle.ts';
 import type { CacheLike } from './store.ts';
-
-export const VEHICLE_SEQUENCE_URL = 'https://www.bahn.de/web/api/reisebegleitung/wagenreihung/vehicle-sequence';
 
 /** Anfrage für die Wagenreihung eines Zuges an einem Bahnhof */
 export interface SequenceQuery {
@@ -29,20 +29,23 @@ export interface SequenceQuery {
   /** geplante Abfahrt am Bahnhof, ISO */
   departure: string;
   /**
-   * Betreiber (bahn.de `administrationId`), Standard „80“ (DB Fernverkehr). Vermutung aus dem Spike 2026-12-04: entspricht
-   * IRIS `tl.o` (DB Fernverkehr „80“, Regio z. B. „800528“, „8005KG“, HLB „K4RB“) – wegen 403 bei bahn.de unbestätigt.
+   * Betreiber-Code, z. B. aus IRIS `tl.o` (DB Fernverkehr „80“, Regio z. B. „800528“, „8005KG“, HLB „K4RB“;
+   * Spike 2026-12-04)
    */
   administrationId?: string;
 }
 
-/** bahn.de lehnt ab (z. B. Bot-Schutz) – Aufrufer kann auf einen anderen Weg umschalten */
+/** Eine eingereichte Quelle lehnt ab (z. B. Kontingent erschöpft) – Aufrufer zeigt „typisch“ */
 export class SequenceBlocked extends Error {}
 
 export interface VehicleOptions {
   userAgent: string;
   cache?: CacheLike | null;
   fetch?: typeof fetch;
-  /** eigener Abruf der Wagenreihung (Rohantwort oder null = keine Daten); Standard: direkt bei bahn.de */
+  /**
+   * Abruf der Wagenreihung aus einer berechtigten Quelle (Rohantwort im Format von `parseVehicleSequence` oder null =
+   * keine Daten). Ohne diese Funktion gibt es keine Wagenreihung.
+   */
   fetchSequence?: (q: SequenceQuery) => Promise<unknown | null>;
   /** Bildbreite für Vorschaubilder */
   imageWidth?: number;
@@ -52,7 +55,7 @@ const SEQ_TTL_S = 300;
 const WIKI_TTL_S = 7 * 86400;
 const IMG_TTL_S = 30 * 86400;
 
-/** Nur gültige Werte an bahn.de weitergeben (Eingaben kommen aus Fahrplandaten, trotzdem prüfen) */
+/** Nur gültige Werte an die Quelle weitergeben (Eingaben kommen aus Fahrplandaten, trotzdem prüfen) */
 export function validSequenceQuery(q: SequenceQuery): boolean {
   return (
     /^[A-Z]{1,5}$/i.test(q.category) &&
@@ -61,31 +64,6 @@ export function validSequenceQuery(q: SequenceQuery): boolean {
     Number.isFinite(Date.parse(q.departure)) &&
     (q.administrationId === undefined || /^[0-9A-Z]{1,8}$/i.test(q.administrationId))
   );
-}
-
-/** Adresse der Wagenreihung (Datum/Zeit in UTC wie im Web-Auftritt) */
-export function sequenceUrl(q: SequenceQuery): string {
-  const t = new Date(Date.parse(q.departure));
-  const u = new URL(VEHICLE_SEQUENCE_URL);
-  u.searchParams.set('administrationId', q.administrationId ?? '80');
-  u.searchParams.set('category', q.category.toUpperCase());
-  u.searchParams.set('date', t.toISOString().slice(0, 10));
-  u.searchParams.set('evaNumber', q.eva);
-  u.searchParams.set('number', q.number);
-  u.searchParams.set('time', t.toISOString().replace(/\.\d{3}Z$/, '.000Z'));
-  return u.toString();
-}
-
-/** Header wie im Web-Auftritt (ohne sie lehnt bahn.de ab) */
-export function sequenceHeaders(userAgent: string): Record<string, string> {
-  return {
-    Accept: 'application/json, text/plain, */*',
-    'Accept-Language': 'de-DE,de;q=0.9,en;q=0.7',
-    'Cache-Control': 'no-cache',
-    Origin: 'https://www.bahn.de',
-    Referer: 'https://www.bahn.de/buchung/fahrplan/suche',
-    'User-Agent': userAgent,
-  };
 }
 
 /** Hosts der Commons-Bilder (seit 2026 liefert die API Vorschaubilder von thumb.wikimedia.org) */
@@ -137,19 +115,15 @@ export function createVehicleLookup(opts: VehicleOptions) {
     return res.json();
   }
 
-  async function directSequence(q: SequenceQuery): Promise<unknown | null> {
-    const res = await doFetch(sequenceUrl(q), { headers: sequenceHeaders(opts.userAgent), signal: AbortSignal.timeout(6000) });
-    if (res.status === 403 || res.status === 429) throw new SequenceBlocked(`bahn.de ${res.status}`);
-    if (res.status === 404 || res.status === 204) return null;
-    if (!res.ok) throw new Error(`bahn.de ${res.status}`);
-    return res.json();
-  }
-
-  /** Wagenreihung → Zugteile mit Baureihe; [] = keine Daten (z. B. nicht am Reisetag). Wirft SequenceBlocked. */
+  /**
+   * Wagenreihung → Zugteile mit Baureihe; [] = keine Daten oder keine Quelle eingereicht (`fetchSequence`).
+   * Wirft SequenceBlocked, wenn die Quelle ablehnt.
+   */
   async function coachSequence(q: SequenceQuery): Promise<VehicleGroup[]> {
-    if (!validSequenceQuery(q)) return [];
-    const path = `seq/${q.administrationId ?? '80'}/${q.category}/${q.number}/${q.eva}/${q.departure}`;
-    return cachedJson(path, SEQ_TTL_S, async () => parseVehicleSequence(await (opts.fetchSequence ?? directSequence)(q)));
+    const source = opts.fetchSequence;
+    if (!source || !validSequenceQuery(q)) return [];
+    const path = `seq/${q.administrationId ?? '-'}/${q.category}/${q.number}/${q.eva}/${q.departure}`;
+    return cachedJson(path, SEQ_TTL_S, async () => parseVehicleSequence(await source(q)));
   }
 
   /** Nachweis eines Commons-Bildes (Dateiname ohne „File:“) */
