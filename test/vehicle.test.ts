@@ -373,3 +373,27 @@ test('Gattung auch ohne Leerzeichen (Transitous: „RE2“, „RB68“), aber ni
   assert.equal(guessVehicle({ line: 'REX 1', mode: 'regional' }), undefined);
   assert.equal(guessVehicle({ line: 'RBX', mode: 'regional' }), undefined);
 });
+
+test('RMV-Tabelle: echte Transitous-Namen → typisches Fahrzeug mit Nachweis', async () => {
+  const { TYPICAL_RMV, typicalTablesFrom } = await import('../src/core/typical.ts');
+  const t = typicalTable(TYPICAL_RMV);
+  const name = (line: string, operator: string, mode: Leg['mode'] = 'regional') => t({ line, operator, mode })?.name;
+  assert.equal(name('S6', 'DB Regio AG S-Bahn Rhein-Main', 'suburban'), 'S-Bahn-Triebzug 423');
+  assert.equal(name('S1', 'DB Regio AG S-Bahn Rhein-Main', 'suburban'), 'S-Bahn-Triebzug 430');
+  assert.equal(name('RB68', 'DB Regio AG Mitte Region Hessen'), 'Twindexx Vario');
+  assert.equal(name('RB 68', 'DB Regio AG Mitte Region Hessen'), 'Twindexx Vario');
+  assert.equal(name('RB66', 'VIAS Rail GmbH'), 'Bombardier Itino');
+  assert.equal(name('RB75', 'Hessische Landesbahn GmbH'), 'Coradia Continental');
+  // mehrdeutiger Artikel (Traxx = 146/147/245) → Artikelname, nicht „TRAXX DE ME“
+  assert.match(name('RE50', 'DB Regio AG Mitte Region Hessen') ?? '', /Bombardier Traxx/);
+  assert.doesNotMatch(name('RE50', 'DB Regio AG Mitte Region Hessen') ?? '', /DE ME/);
+  // falscher Betreiber → kein Treffer
+  assert.equal(name('RB68', 'Irgendwer'), undefined);
+  // Nachweis am Fahrzeug
+  const guess = guessVehicle({ line: 'RB68', operator: 'DB Regio AG Mitte Region Hessen', mode: 'regional' }, undefined, t);
+  assert.ok(vehicleSources({ guess }).some((s) => s.id === 'wikipedia-rmv-linien'));
+  // Schalter der App
+  assert.equal(typicalTablesFrom('rmv').length, TYPICAL_RMV.length);
+  assert.equal(typicalTablesFrom(' RMV , gibtsnicht').length, TYPICAL_RMV.length);
+  assert.deepEqual(typicalTablesFrom(undefined), []);
+});

@@ -19,7 +19,9 @@
     // optional: dein Name für Empfänger von Teilen-Links („Geteilt von …“)
     "OWNER_NAME": "",
     // "1": fehlende Zuggleise (oft bei Regionalzügen/S-Bahn) aus DB IRIS ergänzen – inoffiziell, ohne Key; "0" schaltet ab
-    "IRIS_PLATFORMS": "1"
+    "IRIS_PLATFORMS": "1",
+    // optional: Nerd-Modus – typisches Fahrzeug je Linie aus eingebauten Tabellen, z. B. "rmv" (Rhein-Main, aus Wikipedia)
+    "TYPICAL_TABLES": ""
   },
   "d1_databases": [
     {

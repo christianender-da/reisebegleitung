@@ -10,3 +10,4 @@ export { motisJourney, motisLeg, motisMode, motisStopHit, motisStopover } from '
 export * from './demo.ts';
 export * from './lines.ts';
 export * from './vehicle.ts';
+export * from './typical.ts';
