@@ -20,6 +20,7 @@ import {
   renderSharedLite,
   type JourneyService,
 } from '../../src/server/index.ts';
+import { typicalTablesFrom } from '../../src/core/index.ts';
 import * as auth from './auth.ts';
 import { contactOk, VERSION } from './config.ts';
 
@@ -39,6 +40,8 @@ interface Env {
   IRIS_PLATFORMS?: string;
   /** optional: andere IRIS-Adresse (z. B. lokale Weiterleitung) */
   IRIS_URL?: string;
+  /** optional: eingebaute Tabellen „typisches Fahrzeug je Linie“ für den Nerd-Modus, kommagetrennt (z. B. "rmv") */
+  TYPICAL_TABLES?: string;
 }
 
 type App = { Bindings: Env };
@@ -68,7 +71,7 @@ let service: JourneyService | null = null;
 let serviceKey = '';
 function journeyService(env: Env): JourneyService | null {
   if (!contactOk(env.CONTACT)) return null;
-  const k = `${env.CONTACT}|${env.TRANSITOUS_URL ?? ''}|${env.VAPID_PRIVATE_JWK ?? ''}|${env.IRIS_PLATFORMS ?? ''}|${env.IRIS_URL ?? ''}`;
+  const k = `${env.CONTACT}|${env.TRANSITOUS_URL ?? ''}|${env.VAPID_PRIVATE_JWK ?? ''}|${env.IRIS_PLATFORMS ?? ''}|${env.IRIS_URL ?? ''}|${env.TYPICAL_TABLES ?? ''}`;
   if (!service || serviceKey !== k) {
     const contact = env.CONTACT!.trim();
     service = createJourneyService({
@@ -77,6 +80,7 @@ function journeyService(env: Env): JourneyService | null {
       apiBase: env.TRANSITOUS_URL || undefined,
       irisPlatforms: env.IRIS_PLATFORMS === '1',
       irisBase: env.IRIS_URL || undefined,
+      vehicle: { typical: typicalTablesFrom(env.TYPICAL_TABLES) },
       // Push-Dienste verlangen einen Kontakt als mailto: oder https:
       push: { privateJwk: env.VAPID_PRIVATE_JWK, subject: contact.includes('@') && !contact.startsWith('http') ? `mailto:${contact}` : contact },
     });

@@ -1470,3 +1470,12 @@
   min-width: 0;
   width: auto;
 }
+
+/* Knopf „Nerd-Modus“ bricht nicht um; die Zeile darf es (schmale Handys) */
+.rb-nerd-toggle {
+  white-space: nowrap;
+}
+
+.rb-row:has(> .rb-nerd-toggle) {
+  flex-wrap: wrap;
+}

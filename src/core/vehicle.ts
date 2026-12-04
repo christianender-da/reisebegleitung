@@ -22,6 +22,8 @@ export interface SeriesInfo {
   wiki?: string;
   /** Lok (Wagenzug) statt Triebzug */
   locomotive?: boolean;
+  /** Herkunft eines „typisch“-Eintrags (Id aus `TYPICAL_SOURCES`) für den Nachweis */
+  source?: string;
 }
 
 /**
@@ -392,6 +394,18 @@ export const SOURCES: SourceRef[] = [
   },
 ];
 
+/** Quellen eingebauter „typisch“-Tabellen (erscheinen am Fahrzeug, wenn ein Eintrag daraus stammt) */
+export const TYPICAL_SOURCES: SourceRef[] = [
+  {
+    id: 'wikipedia-rmv-linien',
+    name: 'Wikipedia – Liste der Eisenbahnlinien im Rhein-Main-Verkehrsverbund',
+    url: 'https://de.wikipedia.org/wiki/Liste_der_Eisenbahnlinien_im_Rhein-Main-Verkehrsverbund',
+    use: { de: 'Typisches Fahrzeug je Linie', en: 'Typical vehicle per line' },
+    terms: { de: 'CC BY-SA 4.0', en: 'CC BY-SA 4.0' },
+    termsUrl: 'https://creativecommons.org/licenses/by-sa/4.0/deed.de',
+  },
+];
+
 /** Quellen einer Fahrzeug-Anzeige, je nachdem was wirklich genutzt wurde */
 export function vehicleSources(v: { guess?: VehicleGuess; wiki?: WikiProfile }): SourceRef[] {
   const ids = new Set<string>(['transitous']);
@@ -399,7 +413,8 @@ export function vehicleSources(v: { guess?: VehicleGuess; wiki?: WikiProfile }):
   if (v.wiki) ids.add('wikipedia');
   if (v.wiki?.wikidata && v.wiki.image) ids.add('wikidata');
   if (v.wiki?.image) ids.add('commons');
-  return SOURCES.filter((s) => ids.has(s.id));
+  if (v.guess?.accuracy === 'typical' && v.guess.series?.source) ids.add(v.guess.series.source);
+  return [...SOURCES, ...TYPICAL_SOURCES].filter((s) => ids.has(s.id));
 }
 
 /** Fahrzeug-Anzeige eines Abschnitts, wie sie die Schnittstelle ausliefert (Bild nur über den eigenen Server) */
