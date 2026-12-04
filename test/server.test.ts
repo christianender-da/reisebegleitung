@@ -629,3 +629,95 @@ test('Nerd-Modus: Positionstext', () => {
   assert.equal(positionText(i, estimatePosition(bus, Date.parse('2026-12-04T11:00:00Z'))), 'Angekommen in Musterplatz');
   assert.equal(positionText(i, undefined), '');
 });
+
+test('Eigene Angabe: Fahrzeugnummer eintippen, entfernen, Sichtung, Teilen-Link', async () => {
+  const sightings: unknown[] = [];
+  const { service, store } = nerdSetup({ typical: [{ line: /^S\s?6$/, series: '423' }], onObserved: (o) => void sightings.push(o) });
+  const ctx = { scope: 'w1', owner: 'me', canEdit: true };
+  const p = '/trips/trip1/legs/0/vehicle';
+  const put = (body: unknown, c = ctx) => handleJourneyRequest(service, req(p, { method: 'PUT', body: JSON.stringify(body) }), p, c);
+
+  assert.equal((await put({ number: 'quatsch' })).status, 400);
+  assert.equal((await (await put({ number: 'quatsch' })).json()).error, 'bad-number');
+  assert.equal((await put({ number: '423 412' }, { ...ctx, canEdit: false })).status, 403);
+
+  const ok = await put({ number: '430 123' });
+  assert.equal(ok.status, 200);
+  const v = (await ok.json()).vehicle;
+  assert.equal(v.accuracy, 'exact');
+  assert.equal(v.name, 'S-Bahn-Triebzug 430');
+  assert.deepEqual(v.observed && { number: v.observed.number, source: v.observed.source }, { number: '430 123', source: 'manual' });
+  assert.ok(!v.sources.some((x: { id: string }) => x.id === 'db-wagenreihung'), 'keine Wagenreihung als Quelle');
+  assert.equal(sightings.length, 1);
+  assert.deepEqual(
+    (({ line, seriesId, number, source }) => ({ line, seriesId, number, source }))(sightings[0] as Record<string, unknown>),
+    { line: 'S6', seriesId: '430', number: '430 123', source: 'manual' },
+  );
+
+  // Empfänger eines Teilen-Links sehen die Angabe
+  const share = await service.createShare('w1', 'trip1', {});
+  const shared = await (await handleSharedVehicle(service, share.token, '0')).json();
+  assert.equal(shared.observed.number, '430 123');
+
+  // entfernen → wieder „typisch“
+  const del = await (await handleJourneyRequest(service, req(p, { method: 'DELETE' }), p, ctx)).json();
+  assert.equal(del.vehicle.accuracy, 'typical');
+  assert.equal(del.vehicle.observed, undefined);
+  assert.equal(del.vehicle.series, '423');
+
+  // ohne Foto-Auswertung kein Foto-Knopf und 409
+  assert.equal(del.vehicle.canIdentify, undefined);
+  const photo = '/trips/trip1/legs/0/vehicle/photo';
+  assert.equal((await handleJourneyRequest(service, req(photo, { method: 'POST', body: JSON.stringify({ image: 'data:image/jpeg;base64,AAAA' }) }), photo, ctx)).status, 409);
+
+  // Testfahrt: keine Angaben
+  const dj = demoJourney(Date.now());
+  const t = new Date().toISOString();
+  store.rows.push({ id: 'demo1', scope: 'w1', owner: 'me', ticket: 'flex', dticket: false, plannedJourney: dj, journey: dj, departAt: t, arriveAt: new Date(Date.now() + 3 * 3600_000).toISOString(), refreshedAt: t, createdAt: t, boarding: emptyBoarding(), alternatives: null });
+  await assert.rejects(service.setVehicle('w1', 'demo1', 4, { number: '1440 213' }), /bad-request/);
+});
+
+test('Eigene Angabe per Foto: Nummer gelesen → exakt; nur Baureihe sicher → Baureihe; unsicher → nichts gespeichert', async () => {
+  const seen: unknown[] = [];
+  let answer: { number?: string | null; series?: string | null; confidence: 'high' | 'medium' | 'low'; reason?: string } = { number: '94 80 0430 123-1', series: '430', confidence: 'high' };
+  const { service } = nerdSetup({
+    typical: [{ line: /^S\s?6$/, series: '423' }],
+    identifyPhoto: async (r) => {
+      seen.push(r);
+      return answer;
+    },
+  });
+  const img = 'data:image/jpeg;base64,/9j/AAAA';
+  assert.equal((await service.vehicle('w1', 'trip1', 0)).canIdentify, true);
+
+  // gelesene Nummer mit falscher Prüfziffer wird nicht übernommen, die sichere Baureihe schon
+  let r = await service.identifyVehicle('w1', 'trip1', 0, { image: img });
+  const req0 = seen[0] as { mediaType: string; data: string; line: string; typical: { id: string }; candidates: { id: string }[] };
+  assert.equal(req0.mediaType, 'image/jpeg');
+  assert.equal(req0.data, '/9j/AAAA');
+  assert.equal(req0.line, 'S6');
+  assert.equal(req0.typical.id, '423');
+  assert.ok(req0.candidates.some((c) => c.id === '430'));
+  assert.equal(r.saved, true);
+  assert.equal(r.vehicle.observed?.source, 'photo');
+  assert.equal(r.vehicle.observed?.number, undefined);
+  assert.equal(r.vehicle.series, '430');
+
+  // richtige Nummer → exakt mit Nummer
+  const { uicCheckDigit } = await import('../src/core/vehicle.ts');
+  answer = { number: `94 80 0423 412-${uicCheckDigit('94800423412')}`, series: '423', confidence: 'high' };
+  r = await service.identifyVehicle('w1', 'trip1', 0, { image: img });
+  assert.equal(r.vehicle.observed?.number?.startsWith('423 412-'), true);
+  assert.equal(r.vehicle.accuracy, 'exact');
+
+  // unsicher → nichts gespeichert, alte Angabe bleibt
+  answer = { number: null, series: '425', confidence: 'low', reason: 'Zug verdeckt' };
+  r = await service.identifyVehicle('w1', 'trip1', 0, { image: img });
+  assert.equal(r.saved, false);
+  assert.equal(r.result?.reason, 'Zug verdeckt');
+  assert.equal(r.vehicle.series, '423');
+
+  // falsche Eingaben
+  for (const image of ['data:image/gif;base64,AAAA', 'http://x/y.jpg', 'data:image/jpeg;base64,' + 'A'.repeat(1_600_000)])
+    await assert.rejects(service.identifyVehicle('w1', 'trip1', 0, { image }), /bad-request/);
+});

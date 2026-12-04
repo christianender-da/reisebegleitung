@@ -49,6 +49,10 @@ export interface JourneyApi {
   vehicle?(id: string, leg: number): Promise<VehicleView>;
   /** Adresse des Fotos dazu */
   vehicleImageUrl?(id: string, leg: number): string;
+  /** eigene Angabe zur Fahrzeugnummer / entfernen / Foto auswerten */
+  setVehicle?(id: string, leg: number, number: string): Promise<{ vehicle: VehicleView }>;
+  clearVehicle?(id: string, leg: number): Promise<{ vehicle: VehicleView }>;
+  identifyVehicle?(id: string, leg: number, image: string): Promise<{ vehicle: VehicleView; result: { number?: string | null; series?: string | null; confidence: string; reason?: string } | null; saved: boolean }>;
   stops(q: string): Promise<{ hits: StopHit[]; error?: string }>;
   plan(p: PlanParams): Promise<{ planId: string; journeys: Journey[] }>;
 }
@@ -110,6 +114,9 @@ export function createJourneyApi(base: string, opts: ApiOptions = {}): JourneyAp
     testPush: (lang) => call('/push/test', { body: { lang } }),
     vehicle: (id, leg) => call(`/trips/${encodeURIComponent(id)}/legs/${leg}/vehicle`),
     vehicleImageUrl: (id, leg) => `${root}/trips/${encodeURIComponent(id)}/legs/${leg}/vehicle/image`,
+    setVehicle: (id, leg, number) => call(`/trips/${encodeURIComponent(id)}/legs/${leg}/vehicle`, { method: 'PUT', body: { number } }),
+    clearVehicle: (id, leg) => call(`/trips/${encodeURIComponent(id)}/legs/${leg}/vehicle`, { method: 'DELETE' }),
+    identifyVehicle: (id, leg, image) => call(`/trips/${encodeURIComponent(id)}/legs/${leg}/vehicle/photo`, { body: { image } }),
     stops: (q) => call(`/stops?q=${encodeURIComponent(q)}`),
     plan: (p) =>
       call(

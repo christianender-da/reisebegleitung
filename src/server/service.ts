@@ -46,6 +46,11 @@ import {
   type TransitousClient,
   demoSeries,
   guessVehicle,
+  parseVehicleNumber,
+  seriesInfo,
+  SERIES,
+  LOCOMOTIVES,
+  type VehicleObservation,
   typicalTable,
   vehicleView,
   type TypicalRow,
@@ -89,8 +94,59 @@ export interface JourneyServiceOptions {
    */
   /** für Tests: Abrufe für den Nerd-Modus (Wikipedia/Wikidata/Commons) ersetzen */
   fetch?: typeof fetch;
-  vehicle?: false | { typical?: TypicalRow[] | TypicalTable; fetchSequence?: (q: SequenceQuery) => Promise<unknown | null> };
+  vehicle?:
+    | false
+    | {
+        typical?: TypicalRow[] | TypicalTable;
+        fetchSequence?: (q: SequenceQuery) => Promise<unknown | null>;
+        /** Foto auswerten (z. B. mit einem Bildmodell) – ohne: kein Foto-Knopf. Läuft nur für Bearbeitende. */
+        identifyPhoto?: (req: PhotoRequest) => Promise<PhotoResult | null>;
+        /** jede eigene Angabe (eingetippt/Foto), z. B. um „typisch“-Tabellen zu verbessern; Fehler werden ignoriert */
+        onObserved?: (o: VehicleSighting) => void | Promise<void>;
+      };
 }
+
+/** Foto zur Auswertung: verkleinertes JPEG/PNG/WebP (base64, ohne Metadaten) mit Hinweisen zur Fahrt */
+export interface PhotoRequest {
+  mediaType: 'image/jpeg' | 'image/png' | 'image/webp';
+  /** base64 ohne data:-Präfix */
+  data: string;
+  line?: string;
+  operator?: string;
+  mode: Leg['mode'];
+  /** typische Baureihe der Linie (falls bekannt) und alle bekannten Baureihen */
+  typical?: { id: string; name: string };
+  candidates: { id: string; name: string }[];
+}
+
+export interface PhotoResult {
+  /** am Fahrzeug gelesene Nummer, wie aufgedruckt */
+  number?: string | null;
+  /** Baureihe (Nummer) aus den Kandidaten */
+  series?: string | null;
+  confidence: 'high' | 'medium' | 'low';
+  reason?: string;
+}
+
+/** Sichtung: eigene Angabe mit Fahrt-Daten, ohne Foto */
+export interface VehicleSighting {
+  scope: string;
+  tripId: string;
+  leg: number;
+  line?: string;
+  operator?: string;
+  mode: Leg['mode'];
+  /** geplante Abfahrt des Abschnitts */
+  departure?: string;
+  seriesId?: string;
+  number?: string;
+  tz?: string;
+  source: VehicleObservation['source'];
+  at: string;
+}
+
+/** max. Größe eines Fotos (data:-URL) */
+export const VEHICLE_PHOTO_MAX = 1_500_000;
 
 export interface TripView {
   id: string;
@@ -315,11 +371,35 @@ export function createJourneyService(opts: JourneyServiceOptions) {
     return leg;
   }
 
-  /** Fahrzeug + Steckbrief eines Abschnitts (Wagenreihung nur mit eingereichter Quelle; Fehler → „typisch“) */
+  const obsKey = (tripId: string, k: number) => `vehicle-obs:${tripId}:${k}`;
+
+  async function getObservation(r: TripRecord, k: number): Promise<VehicleObservation | null> {
+    const raw = await store.getPref(r.scope, obsKey(r.id, k));
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw) as VehicleObservation;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Fahrzeug + Steckbrief eines Abschnitts (eigene Angabe → Wagenreihung mit eingereichter Quelle → „typisch“) */
   async function legVehicle(r: TripRecord, k: unknown): Promise<{ view: VehicleView; wiki: WikiProfile | null }> {
     if (!vehicles) throw new JourneyError('not-found');
     const leg = rideLeg(r, k);
     const index = r.journey.legs.indexOf(leg);
+    const obs = isDemoJourney(r.journey) ? null : await getObservation(r, index);
+    if (obs) {
+      const typicalGuess = guessVehicle(leg, undefined, typical);
+      const series = seriesInfo(obs.number?.seriesId ?? obs.seriesId);
+      const guess: VehicleGuess | undefined = series ? { accuracy: 'exact', series } : typicalGuess;
+      const title = guess?.series?.wiki ?? guess?.product?.wiki;
+      const wiki = title ? await vehicles.wiki(title).catch(() => null) : null;
+      const view = vehicleView(index, guess, wiki);
+      view.observed = { number: obs.number?.display, tz: obs.number?.tz, source: obs.source, at: obs.at };
+      if (vehicleOpts?.identifyPhoto) view.canIdentify = true;
+      return { view, wiki };
+    }
     if (isDemoJourney(r.journey)) {
       // Testfahrt: nichts abfragen
       const series = demoSeries(leg.line);
@@ -333,7 +413,42 @@ export function createJourneyService(opts: JourneyServiceOptions) {
     const guess = guessVehicle(leg, groups, typical);
     const title = guess?.series?.wiki ?? guess?.product?.wiki;
     const wiki = title ? await vehicles.wiki(title).catch(() => null) : null;
-    return { view: vehicleView(index, guess, wiki), wiki };
+    const view = vehicleView(index, guess, wiki);
+    if (vehicleOpts?.identifyPhoto) view.canIdentify = true;
+    return { view, wiki };
+  }
+
+  /** eigene Angabe speichern und als Sichtung melden */
+  async function observe(r: TripRecord, k: number, obs: VehicleObservation) {
+    await store.setPref(r.scope, obsKey(r.id, k), JSON.stringify(obs));
+    const leg = r.journey.legs[k];
+    try {
+      await vehicleOpts?.onObserved?.({
+        scope: r.scope,
+        tripId: r.id,
+        leg: k,
+        line: leg.line,
+        operator: leg.operator,
+        mode: leg.mode,
+        departure: leg.from.plannedDeparture,
+        seriesId: obs.number?.seriesId ?? obs.seriesId,
+        number: obs.number?.display,
+        tz: obs.number?.tz,
+        source: obs.source,
+        at: obs.at,
+      });
+    } catch (e) {
+      console.warn('reisebegleitung onObserved', String(e));
+    }
+  }
+
+  async function editableLeg(scope: string, id: string, k: unknown): Promise<{ r: TripRecord; index: number; leg: Leg }> {
+    if (!vehicles) throw new JourneyError('not-found');
+    const r = await store.get(scope, id);
+    if (!r) throw new JourneyError('not-found');
+    const leg = rideLeg(r, k);
+    if (isDemoJourney(r.journey)) throw new JourneyError('bad-request');
+    return { r, index: r.journey.legs.indexOf(leg), leg };
   }
 
   async function legVehicleImage(r: TripRecord, k: unknown): Promise<Response> {
@@ -628,6 +743,52 @@ export function createJourneyService(opts: JourneyServiceOptions) {
     async sharedVehicleImage(token: string, k: unknown): Promise<Response | null> {
       const r = await sharedRecord(token);
       return r ? legVehicleImage(r, k) : null;
+    },
+
+    /** eigene Angabe: Fahrzeugnummer eintippen ({ number }); unlesbar → bad-number */
+    async setVehicle(scope: string, id: string, k: unknown, b: { number?: unknown }): Promise<VehicleView> {
+      const { r, index, leg } = await editableLeg(scope, id, k);
+      const number = parseVehicleNumber(b.number, leg.mode);
+      if (!number) throw new JourneyError('bad-number');
+      await observe(r, index, { number, source: 'manual', at: nowIso() });
+      return (await legVehicle(r, index)).view;
+    },
+
+    async clearVehicle(scope: string, id: string, k: unknown): Promise<VehicleView> {
+      const { r, index } = await editableLeg(scope, id, k);
+      await store.setPref(r.scope, obsKey(r.id, index), '');
+      return (await legVehicle(r, index)).view;
+    },
+
+    /**
+     * Foto auswerten ({ image: data:-URL, ≤ 1,5 MB }): gelesene Nummer → exakt; sonst Baureihe bei sicherer Erkennung.
+     * Ergebnis: Anzeige + Rohantwort (für „nicht erkannt, weil …“). Ohne identifyPhoto: photo-off.
+     */
+    async identifyVehicle(scope: string, id: string, k: unknown, b: { image?: unknown }): Promise<{ vehicle: VehicleView; result: PhotoResult | null; saved: boolean }> {
+      const { r, index, leg } = await editableLeg(scope, id, k);
+      const identify = vehicleOpts?.identifyPhoto;
+      if (!identify) throw new JourneyError('photo-off');
+      const m = typeof b.image === 'string' && b.image.length <= VEHICLE_PHOTO_MAX ? b.image.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/) : null;
+      if (!m) throw new JourneyError('bad-request');
+      const t = guessVehicle(leg, undefined, typical)?.series;
+      const candidates = Object.values({ ...SERIES, ...LOCOMOTIVES }).map((x) => ({ id: x.id, name: x.name }));
+      const result = await identify({
+        mediaType: m[1] as PhotoRequest['mediaType'],
+        data: m[2],
+        line: leg.line,
+        operator: leg.operator,
+        mode: leg.mode,
+        typical: t ? { id: t.id, name: t.name } : undefined,
+        candidates,
+      });
+      const number = result?.number ? parseVehicleNumber(result.number, leg.mode) : null;
+      const series = result?.series && result.confidence !== 'low' && candidates.some((c) => c.id === result.series) ? result.series : undefined;
+      let saved = false;
+      if (number || series) {
+        await observe(r, index, { number: number ?? undefined, seriesId: number ? undefined : series, source: 'photo', at: nowIso() });
+        saved = true;
+      }
+      return { vehicle: (await legVehicle(r, index)).view, result, saved };
     },
 
     /** Fahrzeug ohne Abruf (Tabelle „typisch“ bzw. Gattung) – z. B. für die einfache Ansicht; null = Nerd-Modus aus */

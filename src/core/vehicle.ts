@@ -8,7 +8,7 @@
  * Quelle; ihr Format ist nach öffentlicher Doku nachgebaut, die Baureihen-Erkennung bewusst tolerant (`seriesFromUic`).
  */
 import { allStops, arrTime, depTime, ms } from './journey.ts';
-import type { Leg, Stopover } from './types.ts';
+import type { Leg, Mode, Stopover } from './types.ts';
 
 /** Text in beiden Sprachen */
 export type Bilingual = { de: string; en: string };
@@ -394,7 +394,7 @@ export const SOURCES: SourceRef[] = [
 /** Quellen einer Fahrzeug-Anzeige, je nachdem was wirklich genutzt wurde */
 export function vehicleSources(v: { guess?: VehicleGuess; wiki?: WikiProfile }): SourceRef[] {
   const ids = new Set<string>(['transitous']);
-  if (v.guess?.accuracy === 'exact') ids.add('db-wagenreihung');
+  if (v.guess?.accuracy === 'exact' && v.guess.groups?.length) ids.add('db-wagenreihung');
   if (v.wiki) ids.add('wikipedia');
   if (v.wiki?.wikidata && v.wiki.image) ids.add('wikidata');
   if (v.wiki?.image) ids.add('commons');
@@ -419,6 +419,10 @@ export interface VehicleView {
   sources: SourceRef[];
   /** Testfahrt: feste Beispieldaten */
   demo?: boolean;
+  /** eigene Angabe (eingetippt oder vom Foto) – dann ist `accuracy` „exact“ */
+  observed?: { number?: string; tz?: string; source: VehicleObservation['source']; at: string };
+  /** Server kann ein Foto auswerten (nur für Bearbeitende relevant) */
+  canIdentify?: boolean;
 }
 
 /** Schätzung + Steckbrief → Anzeige (ohne Bildadresse) */
@@ -444,4 +448,75 @@ export function demoSeries(line: string | undefined): SeriesInfo | undefined {
   if (/^S\s?\d/.test(l)) return SERIES['430'];
   if (/^IC\b/.test(l)) return SERIES['4110'];
   return undefined;
+}
+
+// ---------- Eigene Angabe: Fahrzeugnummer (eingetippt oder vom Foto gelesen) ----------
+
+/** UIC-Prüfziffer (Ziffer 12) aus den ersten 11 Ziffern: abwechselnd ×2/×1, Quersummen addieren */
+export function uicCheckDigit(first11: string): number {
+  let sum = 0;
+  for (let i = 0; i < 11; i++) {
+    const p = Number(first11[i]) * (i % 2 === 0 ? 2 : 1);
+    sum += p > 9 ? p - 9 : p;
+  }
+  return (10 - (sum % 10)) % 10;
+}
+
+export interface VehicleNumber {
+  /** Anzeige, z. B. „423 412-5“, „1440 213“, „Tz 9004“ */
+  display: string;
+  /** Baureihe (Nummer), falls aus der Angabe ablesbar */
+  seriesId?: string;
+  /** Triebzugnummer (ICE) */
+  tz?: string;
+  /** vollständige UIC-Nummer (12 Ziffern), falls angegeben */
+  uic?: string;
+}
+
+const lookupSeries = (code: string) => {
+  const all = { ...SERIES, ...LOCOMOTIVES };
+  for (const c of [code, code.replace(/^0+/, '')]) if (c && all[c]) return c;
+  return undefined;
+};
+
+/**
+ * Eingabe → Fahrzeugnummer. Erkennt
+ * - UIC-Nummer mit 12 Ziffern („94 80 0423 412-5“, mit Prüfziffer – falsche Prüfziffer → null),
+ * - Baureihe + Laufnummer („423 412“, „423 412-5“, „1440 213“, „0423-412“),
+ * - Triebzugnummer bei Fernzügen („Tz 9004“, „9004“).
+ * Unbekannte Baureihen sind erlaubt (Anzeige mit Nummer, ohne Steckbrief). Sonst null.
+ */
+export function parseVehicleNumber(input: unknown, mode?: Mode): VehicleNumber | null {
+  if (typeof input !== 'string' || input.length > 60) return null;
+  const s = input.trim().replace(/\s*(D-[A-Z]+|[A-Z]{1,2}-[A-Z]{2,6})\s*$/i, '').trim();
+  const d = s.replace(/[\s.\-–]/g, '');
+  if (/^\d{12}$/.test(d)) {
+    if (uicCheckDigit(d.slice(0, 11)) !== Number(d[11])) return null;
+    const code = d.slice(4, 8).replace(/^0+/, '');
+    const series = lookupSeries(d.slice(4, 8)) ?? lookupSeries(d.slice(5, 8));
+    return { display: `${code} ${d.slice(8, 11)}-${d[11]}`, seriesId: series ?? code, uic: d };
+  }
+  const m = s.match(/^(\d{3,4})\s*[-. ]?\s*(\d{3})(?:\s*-\s*(\d))?$/);
+  if (m) {
+    const code = m[1].replace(/^0+(?=\d{3})/, '');
+    return { display: `${code} ${m[2]}${m[3] ? `-${m[3]}` : ''}`, seriesId: lookupSeries(code) ?? code };
+  }
+  const tz = s.match(/^(?:tz\s*)?(\d{3,4})$/i);
+  if (tz && (/^tz/i.test(s) || mode === 'highspeed' || mode === 'longdistance')) return { display: `Tz ${tz[1]}`, tz: tz[1] };
+  return null;
+}
+
+/** Gespeicherte eigene Angabe zu einem Abschnitt */
+export interface VehicleObservation {
+  number?: VehicleNumber;
+  /** Baureihe ohne Nummer (z. B. vom Foto erkannt) */
+  seriesId?: string;
+  source: 'manual' | 'photo';
+  at: string;
+}
+
+/** Baureihen-Info zu einer Nummer (unbekannte Baureihen nur mit Namen „Baureihe …“) */
+export function seriesInfo(id: string | undefined): SeriesInfo | undefined {
+  if (!id) return undefined;
+  return SERIES[id] ?? LOCOMOTIVES[id] ?? { id, name: `Baureihe ${id}` };
 }
