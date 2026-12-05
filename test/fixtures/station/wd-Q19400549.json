@@ -1,0 +1,100 @@
+{
+ "entities": {
+  "Q19400549": {
+   "id": "Q19400549",
+   "labels": {
+    "de": {
+     "language": "de",
+     "value": "Bahnhof Darmstadt-Eberstadt"
+    }
+   },
+   "sitelinks": {
+    "dewiki": {
+     "title": "Bahnhof Darmstadt-Eberstadt"
+    }
+   },
+   "claims": {
+    "P18": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P18",
+       "hash": "a719e4e58d40d659a7cc26b1649ac4584bdb7434",
+       "datavalue": {
+        "value": "Darmstadt-Eberstadter Bahnhof- auf Bahnsteig zu Gleis 2- Richtung Frankfurt am Main 24.7.2012.JPG",
+        "type": "string"
+       },
+       "datatype": "commonsMedia"
+      }
+     }
+    ],
+    "P625": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P625",
+       "hash": "b210c25d7fdd1db62ec962ef84fc577ab03ed9df",
+       "datavalue": {
+        "value": {
+         "latitude": 49.81425,
+         "longitude": 8.62594,
+         "altitude": null,
+         "precision": 0.01392159064926,
+         "globe": "http://www.wikidata.org/entity/Q2"
+        },
+        "type": "globecoordinate"
+       },
+       "datatype": "globe-coordinate"
+      }
+     }
+    ],
+    "P31": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P31",
+       "hash": "12a4103fbfd98ec75d5d9269014f78fb822e8d00",
+       "datavalue": {
+        "value": {
+         "entity-type": "item",
+         "numeric-id": 55488,
+         "id": "Q55488"
+        },
+        "type": "wikibase-entityid"
+       },
+       "datatype": "wikibase-item"
+      }
+     }
+    ],
+    "P954": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P954",
+       "hash": "9c63b7262016ef5473fa55cdb464e898aa7f2a61",
+       "datavalue": {
+        "value": "8001379",
+        "type": "string"
+       },
+       "datatype": "external-id"
+      }
+     }
+    ],
+    "P12393": [
+     {
+      "mainsnak": {
+       "snaktype": "value",
+       "property": "P12393",
+       "hash": "c27e7f71312e4674c4c68d1249df56851c46cdfb",
+       "datavalue": {
+        "value": "de:06411:11321",
+        "type": "string"
+       },
+       "datatype": "external-id"
+      }
+     }
+    ]
+   }
+  }
+ }
+}

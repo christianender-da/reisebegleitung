@@ -1933,13 +1933,17 @@ function StationCard({ v, image, nearby }: { v: StationView; image?: string; nea
       {w && (
         <div class="rb-vehicle-wiki">
           {w.description && <p class="rb-muted">{w.description}</p>}
-          <p>{w.extract}</p>
+          {w.extract && <p>{w.extract}</p>}
           <p class="rb-muted">
-            {i.t('wikiText')},{' '}
-            <a href={WIKI_LICENSE.url} target="_blank" rel="noopener noreferrer">
-              {WIKI_LICENSE.name}
-            </a>
-            {' · '}
+            {w.extract && (
+              <>
+                {i.t('wikiText')},{' '}
+                <a href={WIKI_LICENSE.url} target="_blank" rel="noopener noreferrer">
+                  {WIKI_LICENSE.name}
+                </a>
+                {' · '}
+              </>
+            )}
             <a href={w.url} target="_blank" rel="noopener noreferrer">
               {i.t('moreWiki')}
             </a>
@@ -1986,7 +1990,12 @@ function NearbyDetails({ load }: { load: () => Promise<NearbyView> }) {
       <summary class="rb-muted">📍 {i.t('nearbyTitle')}</summary>
       {open && !data && <p class="rb-muted">{i.t('nearbyLoading')}</p>}
       {data === 'failed' && <p class="rb-muted">{i.t('nearbyFailed')}</p>}
-      {data && data !== 'failed' && (
+      {data && data !== 'failed' && data.error && (
+        <p class="rb-muted">
+          {i.t('nearbyFailed')} ({data.error})
+        </p>
+      )}
+      {data && data !== 'failed' && !data.error && (
         <>
           {data.items.length === 0 ? (
             <p class="rb-muted">{i.t('nearbyNone')}</p>

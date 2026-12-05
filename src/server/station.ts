@@ -71,7 +71,8 @@ export function createStationLookup(opts: StationOptions) {
   }
 
   /**
-   * Haltestelle → Wikidata-Eintrag mit deutschem Artikel. Reihenfolge: EVA, DHID, EVA aus der DHID. Hat der Treffer keinen
+   * Haltestelle → Wikidata-Eintrag mit deutschem Artikel. Reihenfolge: DHID (vom Fahrplan, genau die Haltestelle), dann EVA
+   * (z. B. aus IRIS – kann bei Frankfurt Hbf den Tiefbahnhof treffen, Screenshot Christian 2026-12-04). Hat der Treffer keinen
    * Artikel (z. B. Straßenbahnhaltestelle „Hauptbahnhof“), dann über „Umsteigebahnhof“ (P833) bzw. „benannt nach“ (P138).
    * null = nichts Passendes.
    */
@@ -79,8 +80,9 @@ export function createStationLookup(opts: StationOptions) {
     const dhid = isDhid(q.dhid) ? q.dhid : undefined;
     const eva = isEva(q.eva) ? q.eva : evaFromDhid(dhid);
     if (!dhid && !eva) return null;
-    const qid = await cached(`id/${eva ?? '-'}/${dhid ?? '-'}`, ID_TTL_S, async () => {
-      const candidates = [...(eva ? await search('P954', eva) : []), ...(dhid ? await search('P12393', dhid) : [])];
+    // „id2“: seit 0.14.1 DHID vor EVA – alte (teils falsche) Zuordnungen nicht mehr verwenden
+    const qid = await cached(`id2/${eva ?? '-'}/${dhid ?? '-'}`, ID_TTL_S, async () => {
+      const candidates = [...new Set([...(dhid ? await search('P12393', dhid) : []), ...(eva ? await search('P954', eva) : [])])];
       let fallback: string | null = null;
       for (const c of candidates) {
         const e = await entity(c).catch(() => null);
@@ -114,14 +116,21 @@ export function createStationLookup(opts: StationOptions) {
     const e = await find(q);
     if (!e?.id) return null;
     const title = e.sitelinks?.dewiki?.title;
-    const wiki = title ? await vehicles.wiki(title).catch(() => null) : null;
+    // Foto immer das des Bahnhofs selbst (P18), nicht das Bild des Artikels
+    const p18 = claimValues(e, 'P18')[0];
+    let wiki = title ? await vehicles.wiki(title, 'de', typeof p18 === 'string' ? p18 : undefined).catch(() => null) : null;
+    // Wikidata verlinkt teils eine Weiterleitung (Eberstadt: „Bahnhof Darmstadt-Eberstadt“ → „Darmstadt-Eberstadt#Verkehr“):
+    // dann ist der Text der des Ziels (Stadtteil) – weglassen, Link auf die Weiterleitung (springt zum Abschnitt)
+    const redirected = !!wiki && !!wiki.wikidata && wiki.wikidata !== e.id;
+    if (wiki && redirected)
+      wiki = { ...wiki, title: e.labels?.de?.value ?? title!, extract: '', description: undefined, url: `https://de.wikipedia.org/wiki/${encodeURIComponent(title!.replace(/ /g, '_'))}` };
     const coord = claimValues(e, 'P625')[0] as { latitude?: number; longitude?: number } | undefined;
     const { image, ...text } = wiki ?? ({} as Partial<WikiProfile>);
     const ids = new Set(['wikidata', ...(wiki ? ['wikipedia'] : []), ...(image ? ['commons'] : [])]);
     return {
       view: {
         id: e.id,
-        name: wiki?.title ?? e.labels?.de?.value ?? title ?? e.id,
+        name: (redirected ? e.labels?.de?.value : wiki?.title) ?? e.labels?.de?.value ?? title ?? e.id,
         facts: facts(e),
         wiki: wiki ? { ...(text as Omit<WikiProfile, 'image'>), image: image ? { width: image.width, height: image.height, credit: image.credit } : undefined } : undefined,
         coord: typeof coord?.latitude === 'number' && typeof coord.longitude === 'number' ? { lat: coord.latitude, lon: coord.longitude } : undefined,

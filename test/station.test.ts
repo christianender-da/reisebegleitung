@@ -16,6 +16,9 @@ function fakeFetch(calls: string[] = []) {
       const q = new URL(url).searchParams.get('srsearch') ?? '';
       if (q === 'haswbstatement:P12393=de:06411:4734') return ok(fx('wd-search-dhid-darmstadt.json'));
       if (q === 'haswbstatement:P12393=de:06412:10') return ok(fx('wd-search-dhid-frankfurt.json'));
+      if (q === 'haswbstatement:P12393=de:06411:11321') return ok(fx('wd-search-dhid-eberstadt.json'));
+      // EVA des Tiefbahnhofs Frankfurt (IRIS) – darf die DHID nicht übersteuern
+      if (q === 'haswbstatement:P954=8098105') return ok('{"query":{"search":[{"title":"Q871012"}]}}');
       return ok('{"query":{"search":[]}}');
     }
     const m = url.match(/Special:EntityData\/(Q\d+)\.json/);
@@ -27,6 +30,7 @@ function fakeFetch(calls: string[] = []) {
       }
     }
     if (url.includes('/page/summary/Darmstadt_Hauptbahnhof')) return ok(fx('wiki-summary-darmstadt-hbf.json'));
+    if (url.includes('/page/summary/Bahnhof_Darmstadt-Eberstadt')) return ok(fx('wiki-summary-bahnhof-darmstadt-eberstadt-weiterleitung.json'));
     if (url.startsWith('https://commons.wikimedia.org/w/api.php')) return ok(fx('commons-darmstadt-hbf.json'));
     if (url.startsWith('https://overpass-api.de/')) {
       assert.equal(init?.method, 'POST');
@@ -96,4 +100,23 @@ test('Umgebung: Overpass-Abruf, danach aus dem Cache', async () => {
   assert.equal(calls.filter((u) => u.includes('overpass')).length, 1);
   assert.equal(a.sources[0].id, 'osm');
   await assert.rejects(st.nearby(999, 0));
+});
+
+test('DHID vor EVA: Frankfurt Hbf mit IRIS-EVA des Tiefbahnhofs → Hauptbahnhof (Screenshot Christian)', async () => {
+  const st = createStationLookup({ userAgent: 't', cache: null, fetch: fakeFetch() });
+  assert.equal((await st.find({ dhid: 'de:06412:10', eva: '8098105' }))?.id, 'Q165368');
+});
+
+test('Wikipedia-Weiterleitung (Eberstadt → Stadtteil): kein fremder Text, Name aus Wikidata, Foto des Bahnhofs', async () => {
+  const calls: string[] = [];
+  const st = createStationLookup({ userAgent: 't', cache: null, fetch: fakeFetch(calls) });
+  const r = await st.station({ dhid: 'de:06411:11321', eva: '8001379' });
+  assert.equal(r?.view.id, 'Q19400549');
+  assert.equal(r?.view.name, 'Bahnhof Darmstadt-Eberstadt');
+  assert.equal(r?.view.wiki?.extract, '');
+  assert.equal(r?.view.wiki?.description, undefined);
+  assert.equal(r?.view.wiki?.url, 'https://de.wikipedia.org/wiki/Bahnhof_Darmstadt-Eberstadt');
+  // Foto = P18 des Bahnhofs (Bahnsteig), nicht das Luftbild des Stadtteils
+  const commons = calls.find((u) => u.startsWith('https://commons.wikimedia.org/w/api.php'));
+  assert.match(new URL(commons ?? 'https://x').searchParams.get('titles') ?? '', /Darmstadt-Eberstadter Bahnhof/);
 });

@@ -64,7 +64,7 @@ import {
 } from '../core/index.ts';
 import { createVehicleLookup, type SequenceQuery } from './vehicle.ts';
 import { createStationLookup, type StationQuery } from './station.ts';
-import type { NearbyView, StationView } from '../core/station.ts';
+import { OSM_SOURCE, type NearbyView, type StationView } from '../core/station.ts';
 import type { CacheLike, StoredAlternatives, TripRecord, TripStore } from './store.ts';
 import { parseVapidJwk, sendPush, validSubscription, vapidPublicKey, type VapidConfig } from './webpush.ts';
 import { carryIrisTracks, createIris, type Iris } from './iris.ts';
@@ -869,8 +869,9 @@ export function createJourneyService(opts: JourneyServiceOptions) {
       try {
         return await stations.nearby(la, lo);
       } catch (e) {
-        console.warn('reisebegleitung nearby', String(e));
-        throw new JourneyError('unavailable');
+        const msg = e instanceof Error && e.name === 'TimeoutError' ? 'Zeitüberschreitung' : String(e instanceof Error ? e.message : e).slice(0, 80);
+        console.warn('reisebegleitung nearby', msg);
+        return { items: [], at: new Date().toISOString(), sources: [OSM_SOURCE], error: msg };
       }
     },
 
