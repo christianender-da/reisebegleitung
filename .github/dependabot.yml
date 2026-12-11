@@ -1,0 +1,16 @@
+# Dependabot (eingerichtet 2026-12-11): wöchentlich, gruppiert. Reine Patch-Updates mergt pr-pruefung.yml automatisch,
+# wenn Typecheck, Tests und Build grün sind; alles andere bleibt als PR.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "05:00", timezone: Europe/Berlin }
+    open-pull-requests-limit: 5
+    groups:
+      patch:
+        update-types: [patch]
+      minor:
+        update-types: [minor]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "05:00", timezone: Europe/Berlin }
