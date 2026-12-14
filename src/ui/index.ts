@@ -2,10 +2,12 @@ export {
   Credits,
   JourneyView,
   SharedView,
+  ViewingView,
   StationPanel,
   VehiclePanel,
   type JourneyViewProps,
   type SharedViewProps,
+  type ViewingViewProps,
   type StationPanelProps,
   type VehiclePanelProps,
 } from './JourneyView.tsx';

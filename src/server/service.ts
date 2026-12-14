@@ -65,7 +65,7 @@ import {
 import { createVehicleLookup, type SequenceQuery } from './vehicle.ts';
 import { createStationLookup, type StationQuery } from './station.ts';
 import { OSM_SOURCE, type NearbyView, type StationView } from '../core/station.ts';
-import type { CacheLike, StoredAlternatives, TripRecord, TripStore } from './store.ts';
+import type { CacheLike, GrantRecord, StoredAlternatives, TripRecord, TripStore } from './store.ts';
 import { parseVapidJwk, sendPush, validSubscription, vapidPublicKey, type VapidConfig } from './webpush.ts';
 import { carryIrisTracks, createIris, type Iris } from './iris.ts';
 
@@ -216,6 +216,34 @@ const MANUAL_KEEP_MS = 10 * 60_000;
 /** Teilen-Links gelten bis so lange nach der (Echtzeit-)Ankunft */
 export const SHARE_AFTER_ARRIVAL_MS = 2 * 3600_000;
 const MAX_SHARES_PER_TRIP = 10;
+/** Betrachtermodus: höchstens so viele Personen je Reise */
+const MAX_GRANTS_PER_TRIP = 20;
+
+/** Betrachtermodus: Person, mit der man teilen kann (liefert die einbettende App) */
+export interface ShareTarget {
+  /** Kennung in der einbettenden App (z. B. Benutzer-ID) */
+  id: string;
+  name: string;
+}
+
+/** Freigabe an eine Person – nur für den Teilenden */
+export interface GrantInfo {
+  id: string;
+  viewer: string;
+  label: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+/** Was eine Person im Betrachtermodus sieht: wie ein Teilen-Link (ohne Ticket), keine anderen Empfänger */
+export interface ViewingTrip {
+  /** Kennung der Freigabe (für Foto/Fahrzeug-Abrufe) */
+  id: string;
+  trip: SharedTripView;
+  sharedBy: string | null;
+  expiresAt: string;
+  avatar: string | null;
+}
 
 export interface ShareInfo {
   id: string;
@@ -498,6 +526,33 @@ export function createJourneyService(opts: JourneyServiceOptions) {
     return vehicles.image(wiki.image.src);
   }
 
+  /**
+   * Live-Stand für Empfänger (Teilen-Link und Betrachtermodus): auffrischen wie im Widget, Ticketangaben entfernen.
+   * null = abgelaufen (2 h nach der Ankunft, auch nach dem Auffrischen geprüft).
+   */
+  async function sharedLive(r: TripRecord, t: number): Promise<{ trip: SharedTripView; expiresAt: string } | null> {
+    if (t > Date.parse(shareExpiry(r.arriveAt))) return null;
+    let stale = false;
+    let demo: TripView['demo'];
+    let replaced: boolean | undefined;
+    if (isDemoJourney(r.journey)) ({ record: r, demo, replaced } = await demoRecord(r, t));
+    else if (refreshDue(r, t)) ({ record: r, stale } = await refresh(r));
+    // nach dem Auffrischen kann sich die Ankunft verschoben haben
+    if (t > Date.parse(shareExpiry(r.arriveAt))) return null;
+    const { ticket: _t, dticket: _d, ...trip } = view({ record: r, stale, demo, replaced }, t);
+    return { trip, expiresAt: shareExpiry(r.arriveAt) };
+  }
+
+  /** Datensatz einer gültigen Freigabe an `viewer` (ohne Live-Abgleich) */
+  async function grantedRecord(viewer: string, grantId: string): Promise<{ grant: GrantRecord; record: TripRecord } | null> {
+    if (!viewer || !/^[\w-]{6,32}$/.test(grantId)) return null;
+    const grant = await store.getGrant(grantId);
+    if (!grant || grant.viewer !== viewer) return null;
+    const r = await store.get(grant.scope, grant.tripId);
+    if (!r || Date.now() > Date.parse(shareExpiry(r.arriveAt))) return null;
+    return { grant, record: r };
+  }
+
   /** Datensatz eines gültigen Teilen-Links (ohne Live-Abgleich) */
   async function sharedRecord(token: string): Promise<TripRecord | null> {
     if (!/^[\w-]{20,64}$/.test(token)) return null;
@@ -735,19 +790,86 @@ export function createJourneyService(opts: JourneyServiceOptions) {
       if (!/^[\w-]{20,64}$/.test(token)) return { status: 'not-found' };
       const share = await store.getShare(await sha256(token));
       if (!share) return { status: 'not-found' };
-      let r = await store.get(share.scope, share.tripId);
+      const r = await store.get(share.scope, share.tripId);
       if (!r) return { status: 'expired' };
+      const live = await sharedLive(r, Date.now());
+      if (!live) return { status: 'expired' };
+      return { status: 'ok', ...live, sharedBy: share.sharedBy, avatar: await avatarVersion(share.scope) };
+    },
+
+    /**
+     * Betrachtermodus: Reise mit einer Person teilen (`target` aus der Liste der einbettenden App).
+     * Doppelt teilen ändert nichts. Die Person sieht die Reise wie über einen Teilen-Link, aber angemeldet und ohne Link.
+     */
+    async createGrant(scope: string, tripId: string, target: ShareTarget, sharedBy?: string | null): Promise<GrantInfo> {
+      const r = await store.get(scope, tripId);
+      if (!r) throw new JourneyError('not-found');
+      if (Date.now() > Date.parse(shareExpiry(r.arriveAt))) throw new JourneyError('expired');
+      const existing = await store.listGrants(scope, tripId);
+      const same = existing.find((g) => g.viewer === target.id);
+      if (same) return { id: same.id, viewer: same.viewer, label: same.viewerLabel, createdAt: same.createdAt, expiresAt: shareExpiry(r.arriveAt) };
+      if (existing.length >= MAX_GRANTS_PER_TRIP) throw new JourneyError('too-many');
+      const g: GrantRecord = {
+        id: randomId(9),
+        scope,
+        tripId,
+        viewer: target.id,
+        viewerLabel: target.name.trim().slice(0, 60),
+        sharedBy: sharedBy?.trim().slice(0, 60) || null,
+        createdAt: nowIso(),
+      };
+      await store.addGrant(g);
+      return { id: g.id, viewer: g.viewer, label: g.viewerLabel, createdAt: g.createdAt, expiresAt: shareExpiry(r.arriveAt) };
+    },
+
+    /** Freigaben einer Reise (nur für den Teilenden) */
+    async listGrants(scope: string, tripId: string): Promise<GrantInfo[]> {
+      const r = await store.get(scope, tripId);
+      if (!r) throw new JourneyError('not-found');
+      return (await store.listGrants(scope, tripId)).map((g) => ({ id: g.id, viewer: g.viewer, label: g.viewerLabel, createdAt: g.createdAt, expiresAt: shareExpiry(r.arriveAt) }));
+    },
+
+    async revokeGrant(scope: string, tripId: string, grantId: string) {
+      const grants = await store.listGrants(scope, tripId);
+      if (!grants.some((g) => g.id === grantId)) throw new JourneyError('not-found');
+      await store.deleteGrant(scope, grantId);
+    },
+
+    /** Betrachtermodus: Reisen, die andere mit `viewer` teilen (abgelaufene fehlen), nach Abfahrt sortiert */
+    async viewing(viewer: string): Promise<ViewingTrip[]> {
+      if (!viewer) return [];
       const t = Date.now();
-      if (t > Date.parse(shareExpiry(r.arriveAt))) return { status: 'expired' };
-      let stale = false;
-      let demo: TripView['demo'];
-      let replaced: boolean | undefined;
-      if (isDemoJourney(r.journey)) ({ record: r, demo, replaced } = await demoRecord(r, t));
-      else if (refreshDue(r, t)) ({ record: r, stale } = await refresh(r));
-      // nach dem Auffrischen kann sich die Ankunft verschoben haben
-      if (t > Date.parse(shareExpiry(r.arriveAt))) return { status: 'expired' };
-      const { ticket: _t, dticket: _d, ...trip } = view({ record: r, stale, demo, replaced }, t);
-      return { status: 'ok', trip, expiresAt: shareExpiry(r.arriveAt), sharedBy: share.sharedBy, avatar: await avatarVersion(share.scope) };
+      const grants = await store.grantsForViewer(viewer);
+      const out = await Promise.all(
+        grants.map(async (g): Promise<(ViewingTrip & { departAt: string }) | null> => {
+          const r = await store.get(g.scope, g.tripId);
+          if (!r) return null;
+          const live = await sharedLive(r, t).catch(() => null);
+          if (!live) return null;
+          return { id: g.id, ...live, sharedBy: g.sharedBy, avatar: await avatarVersion(g.scope), departAt: r.departAt };
+        }),
+      );
+      return out
+        .filter((x): x is ViewingTrip & { departAt: string } => !!x)
+        .sort((a, b) => a.departAt.localeCompare(b.departAt))
+        .map(({ departAt: _d, ...v }) => v);
+    },
+
+    /** Foto des Teilenden zu einer gültigen Freigabe an `viewer` */
+    async viewingAvatar(viewer: string, grantId: string): Promise<Avatar | null> {
+      const g = await grantedRecord(viewer, grantId);
+      return g ? getAvatar(g.grant.scope) : null;
+    },
+
+    /** Nerd-Modus im Betrachtermodus; null = keine gültige Freigabe */
+    async viewingVehicle(viewer: string, grantId: string, k: unknown): Promise<VehicleView | null> {
+      const g = await grantedRecord(viewer, grantId);
+      return g ? (await legVehicle(g.record, k)).view : null;
+    },
+
+    async viewingVehicleImage(viewer: string, grantId: string, k: unknown): Promise<Response | null> {
+      const g = await grantedRecord(viewer, grantId);
+      return g ? legVehicleImage(g.record, k) : null;
     },
 
     /** Foto des Teilenden zu einem gültigen Teilen-Link (ohne Live-Abgleich) */

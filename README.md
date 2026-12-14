@@ -30,6 +30,9 @@ as building blocks for your own dashboard, or as a self-hosted Cloudflare app wi
   gültig bis 2 h nach der tatsächlichen Ankunft, jederzeit widerrufbar; Umschalter „Reduziert“ (Standard: Fokus auf den aktuellen Ort –
   Strecke mit Start, Umstiegen und Ziel, aktuelle Fahrt mit eigenem Fortschritt) / „Detailliert“, die Wahl merkt sich der Browser; dazu eine einfache Ansicht ohne JavaScript
   (alte Browser, Kindle). Gespeichert wird nur ein Hash des Links.
+- **Betrachtermodus** (nur in Apps mit mehreren Personen, z. B. einem Dashboard): Reise direkt mit Personen der App teilen
+  (Häkchen im Teilen-Dialog). Sie sehen sie angemeldet im eigenen Widget – wie auf einem Teilen-Link ohne Ticketangaben und ohne Knöpfe,
+  ohne zu sehen, wer sonst noch zuschaut; gleiche Laufzeit wie Teilen-Links. In der eigenständigen App (eine Person) nicht sichtbar.
 - **Foto** der reisenden Person an den Reisen und auf Teilen-Links: wird im Browser quadratisch auf 256 px verkleinert und
   neu gespeichert (Standort- und Kameradaten fallen weg), liegt in D1 (`journey_prefs`), jederzeit entfernbar
 - **Animierte Icons** an den Reiseschritten (eigene Zeichnungen, ohne Marken): Zug, Tram, Bus und Fähre fahren im aktuellen
@@ -149,6 +152,12 @@ JavaScript, mit `Content-Security-Policy: default-src 'none'; style-src 'unsafe-
 einhängen, z. B. `/r/<token>/data` und `/r/<token>/lite`; die Seite `/r/<token>` rendert `<SharedView dataUrl=… />`.
 Das Foto zum Link liefert `handleSharedAvatar(service, token)`, z. B. unter `/r/<token>/avatar` (Standardadresse von `SharedView`).
 Ungültige Tokens per Rate-Limit bremsen.
+
+Betrachtermodus (Apps mit mehreren Personen): im Kontext von `handleJourneyRequest` `viewer` (angemeldete Person, nur dort setzen,
+wo sie geteilte Reisen sehen soll – z. B. eigene Widgets) und `shareTargets: async () => [{ id, name }, …]` (mit wem geteilt werden darf,
+ohne die Person selbst) übergeben. Dann liefert `GET /trips` zusätzlich `viewing`, der Teilen-Dialog zeigt „Mit Personen teilen“
+(`/trips/<id>/grants`). Für eine Seite ohne Widget: `handleViewingRequest(service, request, path, viewer)` (z. B. unter `/api/journey`)
+und `<ViewingView api={createJourneyApi('/api/journey')} />`. Schema: `migrations/0005_grants.sql` (`journey_grants`).
 
 Oberfläche (Preact):
 
