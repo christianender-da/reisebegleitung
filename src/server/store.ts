@@ -60,6 +60,20 @@ export interface ShareRecord {
   createdAt: string;
 }
 
+/** Betrachtermodus: Reise direkt mit einer Person der einbettenden App geteilt (ohne Link) */
+export interface GrantRecord {
+  id: string;
+  scope: string;
+  tripId: string;
+  /** Kennung der Person in der einbettenden App (z. B. Benutzer-ID) */
+  viewer: string;
+  /** Name der Person – nur für den Teilenden sichtbar */
+  viewerLabel: string;
+  /** Anzeigename des Teilenden (für die Person), optional */
+  sharedBy: string | null;
+  createdAt: string;
+}
+
 export interface PushRecord extends PushSubscriptionJSON {
   scope: string;
   lang: string;
@@ -78,6 +92,12 @@ export interface TripStore {
   getShare(tokenHash: string): Promise<ShareRecord | null>;
   listShares(scope: string, tripId: string): Promise<ShareRecord[]>;
   deleteShare(scope: string, id: string): Promise<void>;
+  addGrant(g: GrantRecord): Promise<void>;
+  listGrants(scope: string, tripId: string): Promise<GrantRecord[]>;
+  getGrant(id: string): Promise<GrantRecord | null>;
+  /** alle Freigaben an eine Person (über alle Bereiche) */
+  grantsForViewer(viewer: string): Promise<GrantRecord[]>;
+  deleteGrant(scope: string, id: string): Promise<void>;
   addPush(p: PushRecord): Promise<void>;
   removePush(endpoint: string): Promise<void>;
   listPush(scope: string): Promise<PushRecord[]>;

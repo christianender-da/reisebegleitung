@@ -1,6 +1,6 @@
 /** Client für die HTTP-Schnittstelle (server/handler.ts), eingehängt unter `base` */
 import type { Journey, NearbyView, StationView, StopHit, Ticket, VehicleView } from '../core/index.ts';
-import type { ShareInfo, TripView } from '../server/service.ts';
+import type { GrantInfo, ShareInfo, ShareTarget, TripView, ViewingTrip } from '../server/service.ts';
 
 export class JourneyApiError extends Error {
   status: number;
@@ -24,7 +24,8 @@ export interface PlanParams {
 }
 
 export interface JourneyApi {
-  trips(): Promise<{ trips: TripView[]; dticket?: boolean; avatar?: string | null }>;
+  /** viewing: Reisen, die andere mit der angemeldeten Person teilen (Betrachtermodus, nur wenn die App es einschaltet) */
+  trips(): Promise<{ trips: TripView[]; viewing?: ViewingTrip[]; dticket?: boolean; avatar?: string | null }>;
   /** Adresse des Fotos zu einer Version (aus trips().avatar) */
   avatarUrl(version: string): string;
   setAvatar(image: string): Promise<{ avatar: string }>;
@@ -41,6 +42,15 @@ export interface JourneyApi {
   shares(id: string): Promise<{ shares: ShareInfo[] }>;
   createShare(id: string, label: string): Promise<{ share: ShareInfo & { token: string } }>;
   revokeShare(id: string, shareId: string): Promise<void>;
+  /** Betrachtermodus: mit Personen teilen (optional; 404 = App bietet es nicht an) */
+  grants?(id: string): Promise<{ grants: GrantInfo[]; targets: ShareTarget[] }>;
+  grant?(id: string, viewer: string): Promise<{ grant: GrantInfo }>;
+  revokeGrant?(id: string, grantId: string): Promise<void>;
+  /** Betrachtermodus: geteilte Reisen ohne Widget (Seite „Geteilte Reisen“) */
+  viewing?(): Promise<{ viewing: ViewingTrip[] }>;
+  viewingAvatarUrl?(grantId: string, version: string): string;
+  viewingVehicle?(grantId: string, leg: number): Promise<VehicleView>;
+  viewingVehicleImageUrl?(grantId: string, leg: number): string;
   pushKey(): Promise<{ key: string | null }>;
   subscribe(subscription: unknown, lang: string): Promise<void>;
   unsubscribe(endpoint: string): Promise<void>;
@@ -108,6 +118,15 @@ export function createJourneyApi(base: string, opts: ApiOptions = {}): JourneyAp
     revokeShare: async (id, shareId) => {
       await call(`/trips/${encodeURIComponent(id)}/shares/${encodeURIComponent(shareId)}`, { method: 'DELETE' });
     },
+    grants: (id) => call(`/trips/${encodeURIComponent(id)}/grants`),
+    grant: (id, viewer) => call(`/trips/${encodeURIComponent(id)}/grants`, { body: { viewer } }),
+    revokeGrant: async (id, grantId) => {
+      await call(`/trips/${encodeURIComponent(id)}/grants/${encodeURIComponent(grantId)}`, { method: 'DELETE' });
+    },
+    viewing: () => call('/viewing'),
+    viewingAvatarUrl: (grantId, version) => `${root}/viewing/${encodeURIComponent(grantId)}/avatar?v=${encodeURIComponent(version)}`,
+    viewingVehicle: (grantId, leg) => call(`/viewing/${encodeURIComponent(grantId)}/legs/${leg}/vehicle`),
+    viewingVehicleImageUrl: (grantId, leg) => `${root}/viewing/${encodeURIComponent(grantId)}/legs/${leg}/vehicle/image`,
     pushKey: () => call('/push/key'),
     subscribe: async (subscription, lang) => {
       await call('/push/subscribe', { body: { subscription, lang } });

@@ -14,6 +14,14 @@
  *   POST   /trips/<id>/shares  { label }                                (canEdit)  → { share: { id, token, expiresAt, … } }
  *   DELETE /trips/<id>/shares/<shareId>                                 (canEdit)
  *
+ * Betrachtermodus (nur wenn die App `shareTargets` bzw. `viewer` übergibt):
+ *   GET    /trips/<id>/grants                                           (canEdit)  → { grants, targets }
+ *   POST   /trips/<id>/grants  { viewer }   viewer aus targets           (canEdit)  → { grant }
+ *   DELETE /trips/<id>/grants/<grantId>                                 (canEdit)
+ *   GET    /trips liefert zusätzlich { viewing: [...] } (Reisen, die andere mit `viewer` teilen)
+ *   GET    /viewing, /viewing/<grantId>/avatar, /viewing/<grantId>/legs/<k>/vehicle[/image]
+ *          – auch eigenständig über handleViewingRequest() (z. B. Seite „Geteilte Reisen“ ohne Widget, dort auch /stations…)
+ *
  * Teilen-Links (ohne Anmeldung): handleSharedRequest() bzw. renderSharedLite() unter einem eigenen Pfad einhängen.
  *   GET    /push/key                                                    (canEdit)  → { key } (null = Push nicht eingerichtet)
  *   POST   /push/subscribe   { subscription, lang }                    (canEdit)
@@ -33,7 +41,7 @@
  *   GET    /stops?q=                                                     (canEdit)
  *   GET    /plan?from&to&time&arriveBy=1&ticket&dticket=1                (canEdit)
  */
-import { errorCode, parseTicket, type Avatar, type JourneyService } from './service.ts';
+import { errorCode, parseTicket, type Avatar, type JourneyService, type ShareTarget } from './service.ts';
 
 export interface JourneyRequestContext {
   /** Anzeigename für Empfänger von Teilen-Links (optional) */
@@ -44,6 +52,13 @@ export interface JourneyRequestContext {
   owner: string;
   /** darf suchen, anlegen, löschen */
   canEdit: boolean;
+  /**
+   * Betrachtermodus: angemeldete Person (Kennung in der App). Gesetzt → GET /trips liefert `viewing`
+   * und /viewing/… ist erreichbar. Nur setzen, wo die Person geteilte Reisen sehen soll (z. B. eigene Widgets).
+   */
+  viewer?: string | null;
+  /** Betrachtermodus: mit wem geteilt werden darf (ohne die Person selbst); fehlt = nur Teilen-Links */
+  shareTargets?: () => Promise<ShareTarget[]>;
 }
 
 function json(data: unknown, status = 200): Response {
@@ -98,8 +113,12 @@ export async function handleJourneyRequest(service: JourneyService, request: Req
   const q = (k: string) => url.searchParams.get(k) ?? '';
   try {
     if (parts[0] === 'trips' && parts.length === 1 && method === 'GET') {
-      const trips = await service.trips(ctx.scope);
-      return json({ trips, dticket: ctx.canEdit ? await service.dticketDefault(ctx.scope) : undefined, avatar: await service.avatarVersion(ctx.scope) });
+      const [trips, viewing] = await Promise.all([service.trips(ctx.scope), ctx.viewer ? service.viewing(ctx.viewer).catch(() => []) : undefined]);
+      return json({ trips, viewing, dticket: ctx.canEdit ? await service.dticketDefault(ctx.scope) : undefined, avatar: await service.avatarVersion(ctx.scope) });
+    }
+    if (parts[0] === 'viewing') {
+      if (!ctx.viewer) return json({ error: 'not-found' }, 404);
+      return viewingRequest(service, request, parts, ctx.viewer);
     }
     if (parts[0] === 'avatar' && parts.length === 1 && method === 'GET') return image(await service.avatar(ctx.scope), 31_536_000);
     if (parts[0] === 'stations' && method === 'GET') {
@@ -135,6 +154,23 @@ export async function handleJourneyRequest(service: JourneyService, request: Req
       if (parts.length === 3 && method === 'POST') return json({ share: await service.createShare(ctx.scope, tripId, body, ctx.ownerName) }, 201);
       if (parts.length === 4 && method === 'DELETE') {
         await service.revokeShare(ctx.scope, tripId, decodeURIComponent(parts[3]));
+        return json({ ok: true });
+      }
+    }
+    if (parts[0] === 'trips' && parts[2] === 'grants') {
+      if (!ctx.shareTargets) return json({ error: 'not-found' }, 404);
+      const tripId = decodeURIComponent(parts[1]);
+      if (parts.length === 3 && method === 'GET') {
+        const [grants, targets] = await Promise.all([service.listGrants(ctx.scope, tripId), ctx.shareTargets()]);
+        return json({ grants, targets });
+      }
+      if (parts.length === 3 && method === 'POST') {
+        const target = typeof body.viewer === 'string' ? (await ctx.shareTargets()).find((t) => t.id === body.viewer) : undefined;
+        if (!target) return json({ error: 'bad-request' }, 400);
+        return json({ grant: await service.createGrant(ctx.scope, tripId, target, ctx.ownerName) }, 201);
+      }
+      if (parts.length === 4 && method === 'DELETE') {
+        await service.revokeGrant(ctx.scope, tripId, decodeURIComponent(parts[3]));
         return json({ ok: true });
       }
     }
@@ -192,6 +228,44 @@ export async function handleJourneyRequest(service: JourneyService, request: Req
   } catch (e) {
     const code = errorCode(e);
     if (code === 'unavailable') console.warn('reisebegleitung', path, String(e));
+    return json({ error: code }, status(code));
+  }
+}
+
+/** Betrachtermodus: /viewing[/<grantId>/(avatar|legs/<k>/vehicle[/image])] – nur Lesen */
+async function viewingRequest(service: JourneyService, request: Request, parts: string[], viewer: string): Promise<Response> {
+  if (request.method.toUpperCase() !== 'GET') return json({ error: 'not-found' }, 404);
+  if (parts.length === 1) return json({ viewing: await service.viewing(viewer) });
+  const grantId = decodeURIComponent(parts[1] ?? '');
+  if (parts.length === 3 && parts[2] === 'avatar') return image(await service.viewingAvatar(viewer, grantId), 31_536_000);
+  if (parts[2] === 'legs' && parts[4] === 'vehicle') {
+    if (parts.length === 5) {
+      const v = await service.viewingVehicle(viewer, grantId, legIndex(parts[3]));
+      return v ? json(v) : json({ error: 'not-found' }, 404);
+    }
+    if (parts.length === 6 && parts[5] === 'image') {
+      const res = await service.viewingVehicleImage(viewer, grantId, legIndex(parts[3]));
+      return res ? withPrivateCache(res) : json({ error: 'not-found' }, 404);
+    }
+  }
+  return json({ error: 'not-found' }, 404);
+}
+
+/**
+ * Betrachtermodus ohne Widget (z. B. Seite „Geteilte Reisen“): `path` = Rest unterhalb des Einhängepunkts
+ * („/viewing“, „/viewing/<grantId>/avatar“ …), `viewer` = angemeldete Person (Pflicht, sonst 404).
+ */
+export async function handleViewingRequest(service: JourneyService, request: Request, path: string, viewer: string | null | undefined): Promise<Response> {
+  const parts = path.replace(/^\/+|\/+$/g, '').split('/');
+  if (!viewer) return json({ error: 'not-found' }, 404);
+  try {
+    // Bahnhofs-Steckbriefe (Nerd-Modus) für die Seite ohne Widget
+    if (parts[0] === 'stations' && request.method.toUpperCase() === 'GET') return (await stationRequest(service, parts.slice(1), new URL(request.url))) ?? json({ error: 'not-found' }, 404);
+    if (parts[0] !== 'viewing') return json({ error: 'not-found' }, 404);
+    return await viewingRequest(service, request, parts, viewer);
+  } catch (e) {
+    const code = errorCode(e);
+    if (code === 'unavailable') console.warn('reisebegleitung viewing', String(e));
     return json({ error: code }, status(code));
   }
 }

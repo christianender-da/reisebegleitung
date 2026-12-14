@@ -5,8 +5,8 @@ import { motisJourney, motisLeg } from '../src/core/motis.ts';
 import type { TransitousClient } from '../src/core/transitous.ts';
 import { createJourneyService } from '../src/server/service.ts';
 import { handleJourneyRequest } from '../src/server/handler.ts';
-import type { PushRecord, ShareRecord, TripRecord, TripStore } from '../src/server/store.ts';
-import { handleSharedAvatar, handleSharedRequest, handleSharedVehicle, handleSharedVehicleImage } from '../src/server/handler.ts';
+import type { GrantRecord, PushRecord, ShareRecord, TripRecord, TripStore } from '../src/server/store.ts';
+import { handleSharedAvatar, handleSharedRequest, handleViewingRequest, handleSharedVehicle, handleSharedVehicleImage } from '../src/server/handler.ts';
 import { demoJourney } from '../src/core/demo.ts';
 import { estimatePosition } from '../src/core/vehicle.ts';
 import { i18n } from '../src/ui/i18n.ts';
@@ -25,6 +25,7 @@ function memoryStore(): TripStore & { rows: TripRecord[]; pushes: Map<string, Pu
   const prefs = new Map<string, string>();
   const pushes = new Map<string, PushRecord>();
   const shares: ShareRecord[] = [];
+  const grants: GrantRecord[] = [];
   return {
     rows,
     pushes,
@@ -59,6 +60,22 @@ function memoryStore(): TripStore & { rows: TripRecord[]; pushes: Map<string, Pu
       const i = shares.findIndex((x) => x.scope === scope && x.id === id);
       if (i >= 0) shares.splice(i, 1);
     },
+    async addGrant(g) {
+      if (!grants.some((x) => x.scope === g.scope && x.tripId === g.tripId && x.viewer === g.viewer)) grants.push({ ...g });
+    },
+    async listGrants(scope, tripId) {
+      return grants.filter((x) => x.scope === scope && x.tripId === tripId);
+    },
+    async getGrant(id) {
+      return grants.find((x) => x.id === id) ?? null;
+    },
+    async grantsForViewer(viewer) {
+      return grants.filter((x) => x.viewer === viewer);
+    },
+    async deleteGrant(scope, id) {
+      const i = grants.findIndex((x) => x.scope === scope && x.id === id);
+      if (i >= 0) grants.splice(i, 1);
+    },
     async addPush(p) {
       pushes.set(p.endpoint, p);
     },
@@ -74,6 +91,7 @@ function memoryStore(): TripStore & { rows: TripRecord[]; pushes: Map<string, Pu
     async delete(scope, id) {
       const i = rows.findIndex((r) => r.scope === scope && r.id === id);
       if (i >= 0) rows.splice(i, 1);
+      for (let k = grants.length - 1; k >= 0; k--) if (grants[k].scope === scope && grants[k].tripId === id) grants.splice(k, 1);
     },
     async purge(before) {
       for (let i = rows.length - 1; i >= 0; i--) if (rows[i].arriveAt < before) rows.splice(i, 1);
@@ -398,6 +416,94 @@ test('Teilen-Links: höchstens 10 pro Reise', async () => {
 test('App-Migrationen entsprechen dem Paket-Schema (Teilen)', () => {
   const a = readFileSync(new URL('../migrations/0004_shares.sql', import.meta.url), 'utf8');
   const b = readFileSync(new URL('../app/migrations/0005_shares.sql', import.meta.url), 'utf8');
+  assert.equal(b, a);
+});
+
+test('Betrachtermodus: mit Person teilen, ohne Ticket und ohne andere Empfänger sehen, widerrufen, Ablauf', async () => {
+  const store = memoryStore();
+  const service = createJourneyService({ store, userAgent: 'test/1', client: { ...fakeClient, trip: async () => null }, cache: null });
+  const targets = [
+    { id: 'sascha', name: 'Sascha' },
+    { id: 'mama', name: 'Mama' },
+  ];
+  const owner = { scope: 'w1', owner: 'christian', canEdit: true, ownerName: 'Christian', viewer: 'christian', shareTargets: async () => targets };
+  const sascha = { scope: 'w2', owner: 'sascha', canEdit: true, viewer: 'sascha', shareTargets: async () => [] };
+  const j = shift(motisJourney(plan.itineraries[1]), 86400_000 * 400);
+  const t = new Date().toISOString();
+  store.rows.push({ id: 'trip1', scope: 'w1', owner: 'christian', ticket: 'spar', dticket: true, plannedJourney: j, journey: j, departAt: j.legs[0].from.plannedDeparture!, arriveAt: j.legs[2].to.plannedArrival!, refreshedAt: t, createdAt: t, boarding: emptyBoarding(), alternatives: null });
+  const call = (path: string, ctx: Parameters<typeof handleJourneyRequest>[3], init?: RequestInit) => handleJourneyRequest(service, req(path, init), path, ctx);
+  const post = (viewer: unknown, ctx = owner) => call('/trips/trip1/grants', ctx, { method: 'POST', body: JSON.stringify({ viewer }) });
+
+  // Auswahl kommt von der App
+  const g0 = await (await call('/trips/trip1/grants', owner)).json();
+  assert.deepEqual(g0, { grants: [], targets });
+  // nur Personen aus der Liste, nur mit Recht, nur wenn die App mitmacht
+  assert.equal((await post('fremd')).status, 400);
+  assert.equal((await post('sascha', { ...owner, canEdit: false })).status, 403);
+  assert.equal((await post('sascha', { ...owner, shareTargets: undefined })).status, 404);
+
+  const a = await post('sascha');
+  assert.equal(a.status, 201);
+  const { grant } = await a.json();
+  assert.equal(grant.label, 'Sascha');
+  assert.equal(Date.parse(grant.expiresAt), Date.parse(j.legs[2].to.plannedArrival!) + 2 * 3600_000);
+  // doppelt teilen ändert nichts
+  assert.equal((await (await post('sascha')).json()).grant.id, grant.id);
+  await post('mama');
+  const listed = await (await call('/trips/trip1/grants', owner)).json();
+  assert.deepEqual(listed.grants.map((g: { label: string }) => g.label), ['Sascha', 'Mama']);
+
+  // Sascha sieht die Reise im eigenen Widget – ohne Ticket und ohne andere Empfänger
+  const own = await (await call('/trips', sascha)).json();
+  assert.deepEqual(own.trips, []);
+  assert.equal(own.viewing.length, 1);
+  const v = own.viewing[0];
+  assert.equal(v.id, grant.id);
+  assert.equal(v.sharedBy, 'Christian');
+  assert.equal(v.trip.id, 'trip1');
+  assert.equal(v.trip.ticket, undefined);
+  assert.equal(v.trip.dticket, undefined);
+  const raw = JSON.stringify(own);
+  assert.ok(!raw.includes('Mama') && !raw.includes('mama') && !raw.includes('spar'), 'keine anderen Empfänger, kein Ticket');
+  // ohne viewer (fremdes Widget) nichts
+  assert.equal((await (await call('/trips', { ...sascha, viewer: undefined })).json()).viewing, undefined);
+  assert.equal((await call('/viewing', { ...sascha, viewer: undefined })).status, 404);
+  // eigenständig (Seite ohne Widget)
+  const page = await handleViewingRequest(service, req('/viewing'), '/viewing', 'sascha');
+  assert.equal((await page.json()).viewing[0].id, grant.id);
+  assert.equal((await handleViewingRequest(service, req('/viewing'), '/viewing', null)).status, 404);
+  // Foto/Fahrzeug nur mit eigener Freigabe
+  assert.equal((await handleViewingRequest(service, req(`/viewing/${grant.id}/avatar`), `/viewing/${grant.id}/avatar`, 'sascha')).status, 404, 'kein Foto hinterlegt');
+  assert.equal((await handleViewingRequest(service, req(`/viewing/${grant.id}/legs/1/vehicle`), `/viewing/${grant.id}/legs/1/vehicle`, 'mama')).status, 404, 'fremde Freigabe');
+  // Betrachter darf nicht weiterteilen oder ändern
+  // (Reise liegt nicht in Saschas Bereich – selbst wenn Mama in seiner Liste stünde)
+  const sascha2 = { ...sascha, shareTargets: async () => [{ id: 'mama', name: 'Mama' }] };
+  assert.equal((await call('/trips/trip1/grants', sascha2, { method: 'POST', body: JSON.stringify({ viewer: 'mama' }) })).status, 404);
+  assert.equal((await call('/trips/trip1', sascha, { method: 'DELETE' })).status, 200, 'löscht nur im eigenen Bereich (nichts)');
+  assert.equal(store.rows.length, 1);
+
+  // widerrufen → weg
+  const del = await call(`/trips/trip1/grants/${grant.id}`, owner, { method: 'DELETE' });
+  assert.equal(del.status, 200);
+  assert.deepEqual((await (await call('/trips', sascha)).json()).viewing, []);
+
+  // Ablauf 2 h nach Ankunft
+  await post('sascha');
+  store.rows[0].arriveAt = new Date(Date.now() - 2 * 3600_000 - 60_000).toISOString();
+  assert.deepEqual(await service.viewing('sascha'), []);
+  assert.equal((await post('sascha')).status, 410);
+
+  // Reise löschen → Freigaben weg
+  store.rows[0].arriveAt = j.legs[2].to.plannedArrival!;
+  assert.equal((await service.viewing('sascha')).length, 1);
+  await call('/trips/trip1', owner, { method: 'DELETE' });
+  assert.deepEqual(await service.viewing('sascha'), []);
+  assert.deepEqual(await service.viewing('mama'), []);
+});
+
+test('App-Migrationen entsprechen dem Paket-Schema (Betrachtermodus)', () => {
+  const a = readFileSync(new URL('../migrations/0005_grants.sql', import.meta.url), 'utf8');
+  const b = readFileSync(new URL('../app/migrations/0006_grants.sql', import.meta.url), 'utf8');
   assert.equal(b, a);
 });
 

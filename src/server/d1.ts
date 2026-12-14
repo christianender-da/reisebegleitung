@@ -1,6 +1,6 @@
 /** TripStore auf Cloudflare D1 (Schema: migrations/0001_journey.sql) */
 import { emptyBoarding, type Boarding, type Journey, type Ticket } from '../core/index.ts';
-import type { PushRecord, ShareRecord, StoredAlternatives, TripRecord, TripStore } from './store.ts';
+import type { GrantRecord, PushRecord, ShareRecord, StoredAlternatives, TripRecord, TripStore } from './store.ts';
 
 interface ShareRow {
   id: string;
@@ -13,6 +13,18 @@ interface ShareRow {
 }
 
 const toShare = (r: ShareRow): ShareRecord => ({ id: r.id, tokenHash: r.token_hash, tripId: r.trip_id, scope: r.scope, label: r.label, sharedBy: r.shared_by, createdAt: r.created_at });
+
+interface GrantRow {
+  id: string;
+  scope: string;
+  trip_id: string;
+  viewer: string;
+  viewer_label: string;
+  shared_by: string | null;
+  created_at: string;
+}
+
+const toGrant = (r: GrantRow): GrantRecord => ({ id: r.id, scope: r.scope, tripId: r.trip_id, viewer: r.viewer, viewerLabel: r.viewer_label, sharedBy: r.shared_by, createdAt: r.created_at });
 
 /** Nur die Teile von D1, die gebraucht werden (keine Abhängigkeit von @cloudflare/workers-types) */
 export interface D1Like {
@@ -139,6 +151,29 @@ export function d1Store(db: D1Like): TripStore {
     async deleteShare(scope, id) {
       await db.prepare('DELETE FROM journey_shares WHERE scope = ? AND id = ?').bind(scope, id).run();
     },
+    async addGrant(g) {
+      await db
+        .prepare(
+          'INSERT INTO journey_grants (id, scope, trip_id, viewer, viewer_label, shared_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(scope, trip_id, viewer) DO NOTHING',
+        )
+        .bind(g.id, g.scope, g.tripId, g.viewer, g.viewerLabel, g.sharedBy, g.createdAt)
+        .run();
+    },
+    async listGrants(scope, tripId) {
+      const rows = await db.prepare('SELECT * FROM journey_grants WHERE scope = ? AND trip_id = ? ORDER BY created_at').bind(scope, tripId).all<GrantRow>();
+      return rows.results.map(toGrant);
+    },
+    async getGrant(id) {
+      const r = await db.prepare('SELECT * FROM journey_grants WHERE id = ?').bind(id).first<GrantRow>();
+      return r ? toGrant(r) : null;
+    },
+    async grantsForViewer(viewer) {
+      const rows = await db.prepare('SELECT * FROM journey_grants WHERE viewer = ? ORDER BY created_at LIMIT 20').bind(viewer).all<GrantRow>();
+      return rows.results.map(toGrant);
+    },
+    async deleteGrant(scope, id) {
+      await db.prepare('DELETE FROM journey_grants WHERE scope = ? AND id = ?').bind(scope, id).run();
+    },
     async addPush(p) {
       await db
         .prepare(
@@ -163,6 +198,7 @@ export function d1Store(db: D1Like): TripStore {
     async delete(scope, id) {
       await db.batch([
         db.prepare('DELETE FROM journey_shares WHERE scope = ? AND trip_id = ?').bind(scope, id),
+        db.prepare('DELETE FROM journey_grants WHERE scope = ? AND trip_id = ?').bind(scope, id),
         db.prepare('DELETE FROM journey_trips WHERE scope = ? AND id = ?').bind(scope, id),
       ]);
     },
@@ -170,6 +206,7 @@ export function d1Store(db: D1Like): TripStore {
       await db.batch([
         db.prepare('DELETE FROM journey_trips WHERE arrive_at < ?').bind(arrivedBefore),
         db.prepare('DELETE FROM journey_shares WHERE trip_id NOT IN (SELECT id FROM journey_trips)'),
+        db.prepare('DELETE FROM journey_grants WHERE trip_id NOT IN (SELECT id FROM journey_trips)'),
       ]);
     },
     async getPref(scope, key) {

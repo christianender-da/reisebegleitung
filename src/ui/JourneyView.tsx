@@ -36,7 +36,7 @@ import {
   type NearbyView,
   type StationView,
 } from '../core/index.ts';
-import type { ShareInfo, SharedTripView, TripView } from '../server/service.ts';
+import type { GrantInfo, ShareInfo, SharedTripView, ShareTarget, TripView, ViewingTrip } from '../server/service.ts';
 import { JourneyApiError, stationQuery, type JourneyApi } from './api.ts';
 import { prepareAvatar, preparePhoto } from './avatar.ts';
 import { MissedIcon, VehicleIcon, WalkerIcon, walkPace } from './icons.tsx';
@@ -339,7 +339,7 @@ export interface JourneyViewProps {
 /** Hauptansicht: alle Reisen mit Live-Stand + (für Berechtigte) „Reise anlegen“ */
 export function JourneyView({ api, canEdit, lang = 'de', refreshMs = 60_000, shareUrl = defaultShareUrl, extraSources }: JourneyViewProps) {
   const i = useMemo(() => i18n(lang), [lang]);
-  const [data, setData] = useState<{ trips: TripView[]; dticket?: boolean; avatar?: string | null } | null>(null);
+  const [data, setData] = useState<{ trips: TripView[]; viewing?: ViewingTrip[]; dticket?: boolean; avatar?: string | null } | null>(null);
   const [failed, setFailed] = useState(false);
   /** false = Liste; sonst „Reise anlegen“, ggf. mit Start/Ziel vorbelegt */
   const [creating, setCreating] = useState<false | { from?: StopHit; to?: StopHit }>(false);
@@ -397,6 +397,9 @@ export function JourneyView({ api, canEdit, lang = 'de', refreshMs = 60_000, sha
     };
   }, [load, refreshMs]);
   useDemoReload(data?.trips, load);
+  const viewing = data?.viewing ?? [];
+  // Betrachtermodus: ohne eigene aktive Reise oben ausgeklappt, sonst unten zum Aufklappen
+  const ownActive = !!data && data.trips.some((tr) => tripActive(tr, Date.now()));
 
   return (
     <Ctx.Provider value={ctx}>
@@ -414,10 +417,12 @@ export function JourneyView({ api, canEdit, lang = 'de', refreshMs = 60_000, sha
         ) : (
           <>
             {!data && <p class="rb-muted">{failed ? i.t('unavailable') : i.t('loading')}</p>}
-            {data && data.trips.length === 0 && <p class="rb-muted">{i.t('none')}</p>}
+            {viewing.length > 0 && !ownActive && <ViewingSection items={viewing} api={api} nerd={nerd} />}
+            {data && data.trips.length === 0 && viewing.length === 0 && <p class="rb-muted">{i.t('none')}</p>}
             {data?.trips.map((tr) => (
               <TripCard trip={tr} canEdit={canEdit} onChanged={load} onReplan={(from, to) => setCreating({ from, to })} key={tr.id} />
             ))}
+            {viewing.length > 0 && ownActive && <ViewingSection items={viewing} api={api} nerd={nerd} collapsible />}
             {data && failed && <p class="rb-muted rb-small">{i.t('unavailable')}</p>}
             <div class="rb-row">
               {canEdit && (
@@ -515,6 +520,7 @@ function SharePanel({ trip }: { trip: AnyTrip }) {
   return (
     <div class="rb-share">
       <p class="rb-share-title">{i.t('shareTitle')}</p>
+      <PeopleShare trip={trip} />
       <p class="rb-muted rb-small">{i.t('shareHint')}</p>
       {fresh && (
         <div class="rb-share-new">
@@ -1385,22 +1391,7 @@ export function SharedView({ dataUrl, avatarUrl, lang = 'de', liteUrl, refreshMs
   const i = useMemo(() => i18n(lang), [lang]);
   const [data, setData] = useState<{ trip: SharedTripView; expiresAt: string; sharedBy: string | null; avatar?: string | null } | null>(null);
   const version = data?.avatar ?? null;
-  // Reduziert (Standard) oder detailliert; die Wahl merkt sich nur dieser Browser
-  const [compact, setCompact] = useState(() => {
-    try {
-      return localStorage.getItem('rb-shared-view') !== 'detailed';
-    } catch {
-      return true;
-    }
-  });
-  const choose = (c: boolean) => {
-    setCompact(c);
-    try {
-      localStorage.setItem('rb-shared-view', c ? 'compact' : 'detailed');
-    } catch {
-      /* privat */
-    }
-  };
+  const [compact, choose] = useSharedCompact();
   const [nerd, setNerd] = useNerd();
   const vBase = vehicleUrl === null ? null : (vehicleUrl ?? dataUrl.replace(/\/data$/, '/vehicle'));
   const vehicle = useMemo<VehicleSource | undefined>(
@@ -1485,14 +1476,7 @@ export function SharedView({ dataUrl, avatarUrl, lang = 'de', liteUrl, refreshMs
         {state === 'error' && <p class="rb-shared-msg">{i.t('unavailable')}</p>}
         {state === 'ok' && data && (
           <>
-            <div class="rb-switch" role="group" aria-label={i.t('viewLabel')}>
-              <button type="button" class={compact ? 'on' : ''} aria-pressed={compact} onClick={() => choose(true)}>
-                {i.t('viewCompact')}
-              </button>
-              <button type="button" class={compact ? '' : 'on'} aria-pressed={!compact} onClick={() => choose(false)}>
-                {i.t('viewDetailed')}
-              </button>
-            </div>
+            <ViewSwitch compact={compact} onChange={choose} />
             <TripCard trip={data.trip} canEdit={false} onChanged={load} onReplan={() => {}} />
             <p class="rb-muted rb-small">
               {[data.sharedBy ? i.t('sharedBy', { name: data.sharedBy }) : '', i.t('linkValidUntil', { time: `${i.day(data.expiresAt)} ${i.time(data.expiresAt)}` })]
@@ -1510,6 +1494,232 @@ export function SharedView({ dataUrl, avatarUrl, lang = 'de', liteUrl, refreshMs
         <div class="rb-row">
           <span class="rb-spacer" />
           {vehicle && state === 'ok' && <NerdToggle on={nerd} onChange={setNerd} />}
+          <a class="rb-muted rb-small" href={TRANSITOUS_SOURCES} target="_blank" rel="noopener noreferrer">
+            {i.t('sources')}
+          </a>
+        </div>
+        <Credits extra={extraSources} />
+        <Disclaimer />
+      </div>
+    </Ctx.Provider>
+  );
+}
+
+// ---------- Betrachtermodus ----------
+
+/** Reduziert (Standard) oder detailliert für geteilte Reisen; die Wahl merkt sich nur dieser Browser */
+function useSharedCompact(): [boolean, (c: boolean) => void] {
+  const [compact, setCompact] = useState(() => {
+    try {
+      return localStorage.getItem('rb-shared-view') !== 'detailed';
+    } catch {
+      return true;
+    }
+  });
+  const choose = (c: boolean) => {
+    setCompact(c);
+    try {
+      localStorage.setItem('rb-shared-view', c ? 'compact' : 'detailed');
+    } catch {
+      /* privat */
+    }
+  };
+  return [compact, choose];
+}
+
+function ViewSwitch({ compact, onChange }: { compact: boolean; onChange: (c: boolean) => void }) {
+  const i = useI();
+  return (
+    <div class="rb-switch" role="group" aria-label={i.t('viewLabel')}>
+      <button type="button" class={compact ? 'on' : ''} aria-pressed={compact} onClick={() => onChange(true)}>
+        {i.t('viewCompact')}
+      </button>
+      <button type="button" class={compact ? '' : 'on'} aria-pressed={!compact} onClick={() => onChange(false)}>
+        {i.t('viewDetailed')}
+      </button>
+    </div>
+  );
+}
+
+/** Eigene Reise „aktiv“: im Live-Fenster (ab 3 h vor Abfahrt) und noch nicht angekommen */
+function tripActive(tr: AnyTrip, now: number): boolean {
+  const legs = tr.journey.legs;
+  const first = legs[0]?.from;
+  const last = legs[legs.length - 1]?.to;
+  const dep = Date.parse(first?.departure ?? first?.plannedDeparture ?? '');
+  const arr = Date.parse(last?.arrival ?? last?.plannedArrival ?? '');
+  return Number.isFinite(dep) && Number.isFinite(arr) && now >= dep - 3 * 3600_000 && now <= arr;
+}
+
+/** Teilen-Dialog: mit Personen der App teilen (Häkchen je Person); fehlt, wenn die App es nicht anbietet */
+function PeopleShare({ trip }: { trip: AnyTrip }) {
+  const { api, i } = useContext(Ctx);
+  const [data, setData] = useState<{ grants: GrantInfo[]; targets: ShareTarget[] } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => {
+    if (!api.grants) return;
+    api
+      .grants(trip.id)
+      .then(setData)
+      .catch(() => setData(null));
+  }, [api, trip.id]);
+  useEffect(load, [load]);
+  if (!data || !api.grant || !api.revokeGrant) return null;
+  // auch Personen, die nicht mehr zur Auswahl stehen, aber noch zuschauen (zum Entfernen)
+  const people = [...data.targets, ...data.grants.filter((g) => !data.targets.some((t) => t.id === g.viewer)).map((g) => ({ id: g.viewer, name: g.label || '?' }))];
+  if (people.length === 0) return null;
+
+  async function toggle(viewer: string) {
+    setBusy(viewer);
+    setFailed(false);
+    try {
+      const g = data!.grants.find((x) => x.viewer === viewer);
+      if (g) await api.revokeGrant!(trip.id, g.id);
+      else await api.grant!(trip.id, viewer);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(null);
+      load();
+    }
+  }
+
+  return (
+    <div class="rb-people">
+      <p class="rb-people-title">{i.t('sharePeople')}</p>
+      <ul>
+        {people.map((p) => (
+          <li key={p.id}>
+            <label>
+              <input type="checkbox" checked={data.grants.some((g) => g.viewer === p.id)} disabled={busy !== null} onChange={() => toggle(p.id)} />
+              <span>{p.name}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      <p class="rb-muted rb-small">{i.t('sharePeopleHint')}</p>
+      {failed && <p class="rb-error rb-small">{i.t('sharePeopleFailed')}</p>}
+    </div>
+  );
+}
+
+/** Eine Reise, die jemand mit mir teilt: wie auf einem Teilen-Link (ohne Ticket, ohne Knöpfe) */
+function ViewingCard({ item, api, nerd, compact }: { item: ViewingTrip; api: JourneyApi; nerd: boolean; compact: boolean }) {
+  const outer = useContext(Ctx);
+  const { i } = outer;
+  const vehicle = useMemo<VehicleSource | undefined>(
+    () =>
+      api.viewingVehicle && api.viewingVehicleImageUrl
+        ? { load: (_id, leg) => api.viewingVehicle!(item.id, leg), image: (_id, leg) => api.viewingVehicleImageUrl!(item.id, leg) }
+        : undefined,
+    [api, item.id],
+  );
+  const ctx = useMemo(
+    () => ({
+      api: noApi,
+      i,
+      shareUrl: outer.shareUrl,
+      compact,
+      nerd: nerd && !!vehicle,
+      vehicle,
+      station: outer.station,
+      avatar: item.avatar && api.viewingAvatarUrl ? api.viewingAvatarUrl(item.id, item.avatar) : undefined,
+    }),
+    [i, outer.shareUrl, outer.station, compact, nerd, vehicle, item.avatar, item.id, api],
+  );
+  return (
+    <Ctx.Provider value={ctx}>
+      <div class="rb-viewing-item">
+        <TripCard trip={item.trip} canEdit={false} onChanged={() => {}} onReplan={() => {}} />
+        <p class="rb-muted rb-small">
+          {[item.sharedBy ? i.t('sharedBy', { name: item.sharedBy }) : '', i.t('viewingUntil', { time: `${i.day(item.expiresAt)} ${i.time(item.expiresAt)}` })].filter(Boolean).join(' · ')}
+        </p>
+      </div>
+    </Ctx.Provider>
+  );
+}
+
+/** Abschnitt „Unterwegs: …“ – offen oder (bei eigener aktiver Reise) zum Aufklappen */
+function ViewingSection({ items, api, nerd, collapsible = false }: { items: ViewingTrip[]; api: JourneyApi; nerd: boolean; collapsible?: boolean }) {
+  const i = useI();
+  const [compact, setCompact] = useSharedCompact();
+  const names = [...new Set(items.map((x) => x.sharedBy).filter((n): n is string => !!n))];
+  const title = names.length ? i.t('viewingTitle', { names: names.join(', ') }) : i.t('viewingTitleAny');
+  const body = (
+    <div class="rb-viewing-body">
+      <ViewSwitch compact={compact} onChange={setCompact} />
+      {items.map((it) => (
+        <ViewingCard item={it} api={api} nerd={nerd} compact={compact} key={it.id} />
+      ))}
+    </div>
+  );
+  return collapsible ? (
+    <details class="rb-viewing">
+      <summary>{title}</summary>
+      {body}
+    </details>
+  ) : (
+    <section class="rb-viewing rb-viewing-open">
+      <p class="rb-viewing-title">{title}</p>
+      {body}
+    </section>
+  );
+}
+
+export interface ViewingViewProps {
+  /** Client mit `viewing()` (z. B. createJourneyApi auf den Einhängepunkt von handleViewingRequest) */
+  api: JourneyApi;
+  lang?: Lang;
+  refreshMs?: number;
+  extraSources?: SourceRef[];
+}
+
+/** Seite „Geteilte Reisen“ ohne Widget: alle Reisen, die andere gerade mit der angemeldeten Person teilen */
+export function ViewingView({ api, lang = 'de', refreshMs = 60_000, extraSources }: ViewingViewProps) {
+  const i = useMemo(() => i18n(lang), [lang]);
+  const [items, setItems] = useState<ViewingTrip[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [nerd, setNerd] = useNerd();
+  const station = useMemo<StationSource | undefined>(
+    () =>
+      api.station && api.stationImageUrl && api.stationNearby
+        ? { load: (q) => api.station!(q), image: (q) => api.stationImageUrl!(q), nearby: (lat, lon) => api.stationNearby!(lat, lon) }
+        : undefined,
+    [api],
+  );
+  const ctx = useMemo(() => ({ api: noApi, i, shareUrl: defaultShareUrl, station }), [i, station]);
+  useTick(30_000);
+  const load = useCallback(() => {
+    if (document.visibilityState !== 'visible' || !api.viewing) return;
+    api
+      .viewing()
+      .then((r) => {
+        setItems(r.viewing);
+        setFailed(false);
+      })
+      .catch(() => setFailed(true));
+  }, [api]);
+  useEffect(() => {
+    load();
+    const id = setInterval(load, refreshMs);
+    document.addEventListener('visibilitychange', load);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', load);
+    };
+  }, [load, refreshMs]);
+  useDemoReload(items?.map((x) => x.trip), load);
+  const hasVehicle = !!(api.viewingVehicle && api.viewingVehicleImageUrl);
+  return (
+    <Ctx.Provider value={ctx}>
+      <div class="rb-root rb-shared">
+        {!items && <p class="rb-muted">{failed ? i.t('unavailable') : i.t('loading')}</p>}
+        {items && items.length === 0 && <p class="rb-shared-msg">{i.t('viewingNone')}</p>}
+        {items && items.length > 0 && <ViewingSection items={items} api={api} nerd={nerd} />}
+        <div class="rb-row">
+          <span class="rb-spacer" />
+          {hasVehicle && !!items?.length && <NerdToggle on={nerd} onChange={setNerd} />}
           <a class="rb-muted rb-small" href={TRANSITOUS_SOURCES} target="_blank" rel="noopener noreferrer">
             {i.t('sources')}
           </a>

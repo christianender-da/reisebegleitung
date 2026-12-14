@@ -1520,3 +1520,65 @@
   grid-column: 2 / -1;
   font-size: 0.85em;
 }
+
+/* Betrachtermodus: Reisen, die andere mit mir teilen */
+.rb-viewing {
+  display: grid;
+  gap: 10px;
+}
+
+.rb-viewing-title,
+.rb-viewing summary {
+  margin: 0;
+  font-weight: 700;
+}
+
+.rb-viewing summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+
+.rb-viewing-body,
+.rb-viewing-item {
+  display: grid;
+  gap: 8px;
+}
+
+.rb-viewing-item > p {
+  margin: 0;
+}
+
+.rb-people {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--rb-accent) 6%, var(--rb-card));
+}
+
+.rb-people-title {
+  font-weight: 600;
+}
+
+.rb-people ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.rb-people label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.rb-share .rb-people input {
+  width: auto;
+  padding: 0;
+  flex: none;
+  min-width: 0;
+}
