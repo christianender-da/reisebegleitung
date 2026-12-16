@@ -334,10 +334,18 @@ export interface JourneyViewProps {
   shareUrl?: (token: string) => string;
   /** weitere Quellen der einbindenden App für „Quellen & Lizenzen“ */
   extraSources?: SourceRef[];
+  /** nach jedem Laden: eigene und geteilte Reisen (z. B. für eine eigene Darstellung der einbindenden App) */
+  onData?: (d: JourneyData) => void;
+}
+
+/** Was `onData` bekommt: eigene Reisen dieses Bereichs und Reisen, die andere mit der Person teilen */
+export interface JourneyData {
+  trips: TripView[];
+  viewing: ViewingTrip[];
 }
 
 /** Hauptansicht: alle Reisen mit Live-Stand + (für Berechtigte) „Reise anlegen“ */
-export function JourneyView({ api, canEdit, lang = 'de', refreshMs = 60_000, shareUrl = defaultShareUrl, extraSources }: JourneyViewProps) {
+export function JourneyView({ api, canEdit, lang = 'de', refreshMs = 60_000, shareUrl = defaultShareUrl, extraSources, onData }: JourneyViewProps) {
   const i = useMemo(() => i18n(lang), [lang]);
   const [data, setData] = useState<{ trips: TripView[]; viewing?: ViewingTrip[]; dticket?: boolean; avatar?: string | null } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -375,6 +383,8 @@ export function JourneyView({ api, canEdit, lang = 'de', refreshMs = 60_000, sha
     [api, i, shareUrl, avatarVersion, nerd, vehicle, station],
   );
   useTick(30_000);
+  const onDataRef = useRef(onData);
+  onDataRef.current = onData;
 
   const load = useCallback(() => {
     if (document.visibilityState !== 'visible') return;
@@ -383,6 +393,7 @@ export function JourneyView({ api, canEdit, lang = 'de', refreshMs = 60_000, sha
       .then((r) => {
         setData(r);
         setFailed(false);
+        onDataRef.current?.({ trips: r.trips, viewing: r.viewing ?? [] });
       })
       .catch(() => setFailed(true));
   }, [api]);

@@ -6,6 +6,7 @@ export {
   StationPanel,
   VehiclePanel,
   type JourneyViewProps,
+  type JourneyData,
   type SharedViewProps,
   type ViewingViewProps,
   type StationPanelProps,
