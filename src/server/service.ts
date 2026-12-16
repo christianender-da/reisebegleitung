@@ -243,6 +243,8 @@ export interface ViewingTrip {
   sharedBy: string | null;
   expiresAt: string;
   avatar: string | null;
+  /** Bereich (scope) der Teilenden in der einbettenden App – z. B. um dort Eigentümer und Darstellung zuzuordnen (undurchsichtig) */
+  scope: string;
 }
 
 export interface ShareInfo {
@@ -846,7 +848,7 @@ export function createJourneyService(opts: JourneyServiceOptions) {
           if (!r) return null;
           const live = await sharedLive(r, t).catch(() => null);
           if (!live) return null;
-          return { id: g.id, ...live, sharedBy: g.sharedBy, avatar: await avatarVersion(g.scope), departAt: r.departAt };
+          return { id: g.id, ...live, sharedBy: g.sharedBy, avatar: await avatarVersion(g.scope), scope: g.scope, departAt: r.departAt };
         }),
       );
       return out
