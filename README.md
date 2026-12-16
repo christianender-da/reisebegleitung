@@ -160,7 +160,8 @@ ohne die Person selbst) übergeben. Dann liefert `GET /trips` zusätzlich `viewi
 und `<ViewingView api={createJourneyApi('/api/journey')} />`. Schema: `migrations/0005_grants.sql` (`journey_grants`).
 
 Eigene Darstellung der App (z. B. eine Illustration neben der Reise): `<JourneyView onData={(d) => …} />` liefert nach jedem
-Laden `{ trips, viewing }` (Typ `JourneyData`) – ohne zusätzliche Abrufe. Geteilte Reisen (`ViewingTrip`) tragen `scope`, den
+Laden `{ trips, viewing }` (Typ `JourneyData`) – ohne zusätzliche Abrufe. Ebenso `<ViewingView onData={…} />` (ab 0.17.0, `trips` leer)
+und `<SharedView onData={(d) => …} />` (Typ `SharedData`: die Antwort des Teilen-Links samt eventueller Zusatzfelder der App). Geteilte Reisen (`ViewingTrip`) tragen `scope`, den
 Bereich der Teilenden in der App, damit die App sie eigenen Daten zuordnen kann.
 
 Oberfläche (Preact):
