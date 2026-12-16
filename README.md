@@ -171,7 +171,7 @@ Die eigenständige App zeigt die Szene im Reise-Bereich und auf Teilen-Links; ei
 neben die App legen: `/eigene-figur/bilder.json` = `{ "<name>": "<url>" }`. Ohne diese Datei erscheint die neutrale Figur.
 Bilder (WebP, ~5 MB) mit Codex erzeugt, Originale und Prompts in einem privaten Repo des Autors.
 
-**Autoreisen** (ab 0.19.0): Beim Anlegen schaltet „Bahn | Auto“ um. Auto: Start und Ziel als Adresse oder Ort
+**Autoreisen** (ab 0.19.0, **experimentell** – in der Oberfläche so markiert): Beim Anlegen schaltet „Bahn | Auto“ um. Auto: Start und Ziel als Adresse oder Ort
 (`GET /places?q=`, Transitous-Geocoder), eine Route mit Fahrzeit und Länge (`GET /plan-car?from=lat,lon&to=lat,lon&…`, Transitous
 `directModes=CAR`, ohne ÖPNV-Suche, ohne Verkehrslage); gespeichert als Reise mit einem Abschnitt `mode: 'car'` (Linie in
 `shape`, Länge in `distanceM`, Zustand in `journey.car`). Kein Live-Abgleich: Position und Ankunft rechnet `carProgress()` aus

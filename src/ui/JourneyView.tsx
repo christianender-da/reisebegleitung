@@ -2363,16 +2363,17 @@ const CarSvg = () => (
 /** Umschalter Bahn | Auto (Platz für weitere, z. B. Flug) */
 function ArtSwitch({ art, onChange }: { art: Art; onChange: (a: Art) => void }) {
   const i = useI();
-  const b = (a: Art, icon: JSX.Element, label: string) => (
+  const b = (a: Art, icon: JSX.Element, label: string, exp = false) => (
     <button type="button" role="radio" aria-checked={art === a} onClick={() => onChange(a)}>
       {icon}
       {label}
+      {exp && <span class="rb-beta rb-exp">{i.t('experimental')}</span>}
     </button>
   );
   return (
     <div class="rb-modes" role="radiogroup" aria-label={i.t('modeSwitch')}>
       {b('bahn', <TrainSvg />, i.t('modeRail'))}
-      {b('auto', <CarSvg />, i.t('modeCar'))}
+      {b('auto', <CarSvg />, i.t('modeCar'), true)}
     </div>
   );
 }
@@ -2458,7 +2459,9 @@ function CarForm({ onDone, switcher }: { onDone: (saved: boolean) => void; switc
         </select>
         <input type="datetime-local" value={time} onInput={(e) => setTime((e.target as HTMLInputElement).value)} />
       </div>
-      <p class="rb-muted rb-small">{i.t('carHint')}</p>
+      <p class="rb-muted rb-small">
+        <span class="rb-beta rb-exp">{i.t('experimental')}</span> {i.t('carHint')}
+      </p>
       <div class="rb-row">
         <button type="submit" class="rb-btn rb-primary" disabled={busy}>
           {busy ? i.t('searching') : i.t('carSearch')}
@@ -2580,6 +2583,9 @@ function CarStatus({ trip, canEdit, onChanged }: { trip: AnyTrip; canEdit: boole
   return (
     <div class="rb-car">
       <p class="rb-car-line">
+        <span class="rb-beta rb-exp" title={i.t('carExperimental')}>
+          {i.t('experimental')}
+        </span>{' '}
         <strong>{zeile}</strong>
       </p>
       <p class="rb-muted rb-small">

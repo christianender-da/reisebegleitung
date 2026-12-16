@@ -241,6 +241,8 @@ const de = {
   // Autoreisen (ab 0.19.0)
   modeRail: 'Bahn',
   modeCar: 'Auto',
+  experimental: 'Experimentell',
+  carExperimental: 'Autoreisen sind experimentell: Position und Ankunft sind grob geschätzt.',
   modeSwitch: 'Verkehrsmittel',
   placePlaceholder: 'Adresse oder Ort',
   carHint: 'Kein Ticket nötig – Fahrzeit ohne Stau, die Position unterwegs wird geschätzt.',
@@ -512,6 +514,8 @@ const en: Record<Key, string> = {
   rsDemoStop: 'Stop preview',
   modeRail: 'Train',
   modeCar: 'Car',
+  experimental: 'Experimental',
+  carExperimental: 'Car trips are experimental: position and arrival are rough estimates.',
   modeSwitch: 'Mode of transport',
   placePlaceholder: 'Address or place',
   carHint: 'No ticket needed – driving time without traffic, the position on the way is estimated.',

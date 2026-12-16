@@ -1638,6 +1638,13 @@
   font-size: 0.85rem;
 }
 
+.rb-exp {
+  margin-left: 4px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
 .rb-car-result {
   display: block;
 }
