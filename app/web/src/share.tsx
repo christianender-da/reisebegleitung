@@ -1,9 +1,11 @@
 /** Empfängerseite eines Teilen-Links (/r/<token>): ohne Anmeldung, nur ansehen */
 import { render } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
 import '../../../src/ui/styles.css';
 import './app.css';
 import { syncThemeColor } from './theme.ts';
-import { SharedView, type Lang } from '../../../src/ui/index.ts';
+import { MitSzene, SharedView, type JourneyData, type Lang, type SharedData } from '../../../src/ui/index.ts';
+import { eigeneBilder } from './figur.ts';
 
 syncThemeColor();
 
@@ -11,9 +13,23 @@ const lang: Lang = navigator.language?.toLowerCase().startsWith('de') ? 'de' : '
 document.documentElement.lang = lang;
 const token = location.pathname.split('/')[2] ?? '';
 
-render(
-  <main class="shell plain">
-    <SharedView dataUrl={`/r/${encodeURIComponent(token)}/data`} liteUrl={`/r/${encodeURIComponent(token)}/lite`} lang={lang} />
-  </main>,
-  document.getElementById('app')!,
-);
+/** ab 0.18.0 mit Reiseszene rechts (Querformat, breit genug) – geteilt werden nur Reisen des Betreibers → eigene Figur, wenn vorhanden */
+function Seite() {
+  const [d, setD] = useState<SharedData | null>(null);
+  const [bilder, setBilder] = useState<Record<string, string> | null>(null);
+  useEffect(() => {
+    eigeneBilder().then(setBilder);
+  }, []);
+  const data: JourneyData | null = d
+    ? { trips: [], viewing: [{ id: 'link', trip: d.trip, sharedBy: d.sharedBy, expiresAt: d.expiresAt, avatar: d.avatar ?? null, scope: 'link' }] }
+    : null;
+  return (
+    <main class="shell plain">
+      <MitSzene data={data} scope="link" lang={lang} bilder={bilder ?? undefined} figurFuer={() => (bilder ? 'eigene' : 'neutral')}>
+        <SharedView dataUrl={`/r/${encodeURIComponent(token)}/data`} liteUrl={`/r/${encodeURIComponent(token)}/lite`} lang={lang} onData={setD} />
+      </MitSzene>
+    </main>
+  );
+}
+
+render(<Seite />, document.getElementById('app')!);
