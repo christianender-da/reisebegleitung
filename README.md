@@ -159,6 +159,18 @@ ohne die Person selbst) übergeben. Dann liefert `GET /trips` zusätzlich `viewi
 (`/trips/<id>/grants`). Für eine Seite ohne Widget: `handleViewingRequest(service, request, path, viewer)` (z. B. unter `/api/journey`)
 und `<ViewingView api={createJourneyApi('/api/journey')} />`. Schema: `migrations/0005_grants.sql` (`journey_grants`).
 
+**Reiseszene** (ab 0.18.0): `<MitSzene data={…} scope="…">{inhalt}</MitSzene>` legt rechts neben den Inhalt eine leicht animierte
+Illustration zu Phase und Verkehrsmittel – nur im Querformat ab ~860 px Breite (iPads quer, Desktop), darunter wird nichts geladen.
+Szenen: Depot (keine Reise), Fußweg und Warten je nach nächstem Verkehrsmittel (Bahnhof/Bahnsteig, Tram-, Bushaltestelle, mit
+Wartenden), unterwegs Fernverkehr, Nahverkehr, Straßenbahn, Bus (mit Mitreisenden, Landschaft hinter den Fenstern, „Nächster Halt“),
+Bewegung erst ab der Abfahrt; `prefers-reduced-motion` ohne Animation. Daten kommen über `onData` der Ansichten. Optionen:
+`figurFuer(scope)` → `'eigene' | 'neutral'`, `bilder` (eigene Figur: Bilder mit `-eigene-` im Namen, z. B. `fernverkehr-eigene-winter`,
+`fussweg-eigene-sommer-koffer`; fehlende Bilder fallen auf die neutrale Figur zurück), `saison` (`'winter' | 'sommer'`, sonst nach Monat),
+`demoErlaubt` (Durchblättern), `lang`. Abstand oben beim Mitwandern: CSS-Variable `--rs-szene-oben`.
+Die eigenständige App zeigt die Szene im Reise-Bereich und auf Teilen-Links; eine eigene Figur lässt sich als statische Dateien
+neben die App legen: `/eigene-figur/bilder.json` = `{ "<name>": "<url>" }`. Ohne diese Datei erscheint die neutrale Figur.
+Bilder (WebP, ~5 MB) mit Codex erzeugt, Originale und Prompts in einem privaten Repo des Autors.
+
 Eigene Darstellung der App (z. B. eine Illustration neben der Reise): `<JourneyView onData={(d) => …} />` liefert nach jedem
 Laden `{ trips, viewing }` (Typ `JourneyData`) – ohne zusätzliche Abrufe. Ebenso `<ViewingView onData={…} />` (ab 0.17.0, `trips` leer)
 und `<SharedView onData={(d) => …} />` (Typ `SharedData`: die Antwort des Teilen-Links samt eventueller Zusatzfelder der App). Geteilte Reisen (`ViewingTrip`) tragen `scope`, den

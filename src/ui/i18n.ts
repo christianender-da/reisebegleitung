@@ -224,6 +224,20 @@ const de = {
   disclaimer:
     'Angaben ohne Gewähr. Fahrplan- und Echtzeitdaten stammen aus offenen Quellen und können fehlen, verspätet oder falsch sein; Ticketregeln sind vereinfacht. Maßgeblich sind die Auskünfte der Verkehrsunternehmen. Kein Angebot der Deutschen Bahn oder anderer Verkehrsunternehmen.',
   train: 'Zug {n}',
+  rsDepot: 'Keine Reise – alle schlafen',
+  rsWalk: 'Fußweg zur Abfahrt',
+  rsWalkLine: 'Abfahrt {time} · noch {min} min · ca. {walk} min Fußweg',
+  rsPlatform: 'Am Bahnsteig',
+  rsStop: 'An der Haltestelle',
+  rsTrack: 'Gleis {track}',
+  rsInMin: 'in {min} min',
+  rsRide: 'Unterwegs',
+  rsNextStop: 'Nächster Halt: {stop}',
+  rsDemo: 'Szenen ansehen',
+  rsDemoPos: 'Szene {n}/{all}',
+  rsDemoPrev: 'Vorige Szene',
+  rsDemoNext: 'Nächste Szene',
+  rsDemoStop: 'Szenen beenden',
   towards: '→ {d}',
 };
 
@@ -451,6 +465,20 @@ const en: Record<Key, string> = {
   disclaimer:
     'No guarantee of accuracy. Timetable and real-time data come from open sources and may be missing, delayed or wrong; ticket rules are simplified. Information from the transport operators prevails. Not a service of Deutsche Bahn or any other transport operator.',
   train: 'Train {n}',
+  rsDepot: 'No trip – everyone is asleep',
+  rsWalk: 'Walking to departure',
+  rsWalkLine: 'Departs {time} · in {min} min · about {walk} min walk',
+  rsPlatform: 'On the platform',
+  rsStop: 'At the stop',
+  rsTrack: 'Platform {track}',
+  rsInMin: 'in {min} min',
+  rsRide: 'On the way',
+  rsNextStop: 'Next stop: {stop}',
+  rsDemo: 'Preview scenes',
+  rsDemoPos: 'Scene {n}/{all}',
+  rsDemoPrev: 'Previous scene',
+  rsDemoNext: 'Next scene',
+  rsDemoStop: 'Stop preview',
   towards: '→ {d}',
 };
 

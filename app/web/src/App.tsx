@@ -1,7 +1,8 @@
 /** Eigenständige App: Anmeldung mit Passkey, danach die Reisebegleitung */
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
-import { createJourneyApi, JourneyView, type Lang } from '../../../src/ui/index.ts';
+import { createJourneyApi, JourneyView, MitSzene, type JourneyData, type Lang } from '../../../src/ui/index.ts';
+import { eigeneBilder } from './figur.ts';
 
 const lang: Lang = navigator.language?.toLowerCase().startsWith('de') ? 'de' : 'en';
 document.documentElement.lang = lang;
@@ -191,6 +192,12 @@ function Login({ status, onDone }: { status: Status; onDone: (recoveryCode: stri
 function Main({ status, onLoggedOut }: { status: Status; onLoggedOut: () => void }) {
   const api = useMemo(() => createJourneyApi('/api/journey', { onUnauthorized: onLoggedOut }), [onLoggedOut]);
   const [note, setNote] = useState('');
+  // Reiseszene rechts (ab 0.18.0): eigene Figur, wenn der Betreiber Bilder unter /eigene-figur/ bereitstellt, sonst neutral
+  const [data, setData] = useState<JourneyData | null>(null);
+  const [bilder, setBilder] = useState<Record<string, string> | null>(null);
+  useEffect(() => {
+    eigeneBilder().then(setBilder);
+  }, []);
 
   async function addPasskey() {
     try {
@@ -219,7 +226,9 @@ function Main({ status, onLoggedOut }: { status: Status; onLoggedOut: () => void
       {note && <p class="rb-muted">{note}</p>}
       {!status.configured && <div class="card notice">{TEXT.noContact}</div>}
       <div class="card journey">
-        <JourneyView api={api} canEdit lang={lang} />
+        <MitSzene data={data} scope="eigen" lang={lang} demoErlaubt bilder={bilder ?? undefined} figurFuer={() => (bilder ? 'eigene' : 'neutral')}>
+          <JourneyView api={api} canEdit lang={lang} onData={setData} />
+        </MitSzene>
       </div>
       <p class="foot rb-small">
         <button class="rb-btn rb-btn-small" onClick={addPasskey}>

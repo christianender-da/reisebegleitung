@@ -48,6 +48,13 @@ body {
 }
 
 /* Seiten ohne Kopfzeile (Teilen-Link): Abstand selbst, Statusleisten-Bereich deckend abdecken */
+/* ab 0.18.0: im Querformat breiter, damit rechts die Reiseszene Platz hat (MitSzene ab 860 px Innenbreite) */
+@media (orientation: landscape) and (min-width: 1000px) {
+  .shell {
+    max-width: 1240px;
+  }
+}
+
 .shell.plain {
   padding-top: calc(env(safe-area-inset-top, 0px) + 20px);
 }

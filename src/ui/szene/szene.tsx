@@ -1,0 +1,477 @@
+/**
+ * Reiseszene neben der Reise (ab 0.18.0, vorher nur im Dashboard): leicht animierte Illustration zu Phase und Verkehrsmittel.
+ *
+ * Nur wenn die Fläche breit genug ist (Querformat, ab ~860 px – iPads quer, Desktop): rechts ein Drittel, siehe MitSzene.
+ * Welche Szene (Phase aus progress(), Verkehrsmittel aus Leg.mode):
+ * - keine Reise bzw. noch nicht Zeit zum Losgehen / angekommen → Depot, schlafende Fahrzeuge (ohne Figur)
+ * - vor der ersten Abfahrt: ab Abfahrt − (Fußweg + 5 min) Fußweg (pauschal 10 min), die letzten 3 min Warten
+ * - Fußweg und Warten nach dem Verkehrsmittel der nächsten Fahrt: Zug → Bahnhof/Bahnsteig, Tram/U-Bahn → Tram-Haltestelle,
+ *   Bus/Fernbus → Bushaltestelle; mit Wartenden aus dem Figurenkatalog
+ * - unterwegs: Fernverkehr, Nahverkehr, Straßenbahn, Bus – mit Mitreisenden, Landschaft/Stadt hinter den Fenstern
+ * Figur: „neutral“ (Alex, Bilder im Paket) oder „eigene“ (Bilder der einbindenden App über `bilder`, Schlüssel mit `-eigene-`;
+ * fehlt ein Bild, wird Alex genommen). Welche Figur zu einer Reise gehört, entscheidet die App (`figurFuer`).
+ * Bilder: mit Codex erzeugt, Originale und Prompts in einem privaten Repo des Autors; hier WebP-Ableitungen.
+ */
+import type { ComponentChildren } from 'preact';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { progress } from '../../core/progress.ts';
+import type { Journey, Leg } from '../../core/types.ts';
+import type { Boarding } from '../../core/boarding.ts';
+import type { JourneyData } from '../JourneyView.tsx';
+import { i18n, type Lang } from '../i18n.ts';
+
+const intern = import.meta.glob('./bilder/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+
+/** Bild-URL: erst die der App (bilder), dann die des Pakets; „eigene“ ohne Bild → Alex (ohne Koffer) */
+function holeBild(name: string, extra?: Record<string, string>): string | undefined {
+  const x = extra?.[name] ?? intern[`./bilder/${name}.webp`];
+  if (x) return x;
+  if (name.includes('-eigene-')) return holeBild(name.replace('-eigene-', '-alex-').replace(/-koffer$/, ''), extra);
+  return undefined;
+}
+
+/** Welche Figur gehört zu einer Reise? eigene = Bilder der App, neutral = Alex */
+export type Figurart = 'eigene' | 'neutral';
+
+export type Fahrzeug = 'fernverkehr' | 'nahverkehr' | 'tram' | 'bus';
+type Figur = `${'eigene' | 'alex'}-${Saison}`;
+export type Saison = 'winter' | 'sommer';
+
+/** Fußweg zum Start, pauschal (später einstellbar) */
+export const FUSSWEG_MIN = 10;
+const PUFFER_MIN = 5;
+const BAHNSTEIG_MIN = 3;
+
+export const GRUPPEN: Record<Fahrzeug, string[]> = {
+  fernverkehr: ['sekt', 'jogger', 'business'],
+  nahverkehr: ['mamil', 'jugendliche', 'pendler'],
+  tram: ['dame-hund', 'pendlerin', 'jugendliche', 'punk'],
+  bus: ['pendler', 'herbert', 'punk', 'herr-hund'],
+};
+
+/** Lage der Anzeige „Nächster Halt“ und des Bands hinter den Fenstern (Prozent des Bildes 1024 × 1536) */
+const FZ: Record<Fahrzeug, { anzeige: [number, number, number, number]; band: [number, number]; draussen: 'land' | 'stadt'; tempo: number }> = {
+  fernverkehr: { anzeige: [40, 14.8, 43.9, 4.1], band: [17, 45], draussen: 'land', tempo: 40 },
+  nahverkehr: { anzeige: [43, 26.4, 24.4, 5.5], band: [10, 52], draussen: 'land', tempo: 60 },
+  tram: { anzeige: [33.2, 15.6, 44.4, 5.9], band: [13, 53], draussen: 'stadt', tempo: 90 },
+  bus: { anzeige: [31.7, 14.6, 42.7, 9.8], band: [6, 50], draussen: 'stadt', tempo: 75 },
+};
+
+/**
+ * Wo gewartet wird bzw. wohin der Fußweg führt : nach dem Verkehrsmittel der nächsten Fahrt –
+ * Zug → Bahnhof/Bahnsteig, Straßenbahn und U-Bahn → Tram-Haltestelle, Bus und Fernbus → Bushaltestelle. Auch beim Umstieg vom Zug zu
+ * Bus/Tram ist es der Fußweg zur Haltestelle (kein Bahnhofsvorplatz). An Bahnsteig und Haltestellen je Fahrt fest eine Gruppe Wartender
+ * aus dem Figurenkatalog oder keine.
+ */
+export type Ort = 'bahn' | 'tram' | 'bus';
+const ORT: Record<Ort, { warten: string; fussweg: string; tafel: [number, number, number, number]; uhr: boolean; gruppen: string[] }> = {
+  bahn: { warten: 'bahnsteig', fussweg: 'fussweg', tafel: [12.5, 30.6, 58.5, 9.6], uhr: true, gruppen: ['mamil', 'jugendliche', 'pendler'] },
+  tram: { warten: 'tram-haltestelle', fussweg: 'fussweg-tram', tafel: [10.8, 23.8, 48.5, 9.8], uhr: false, gruppen: ['dame-hund', 'punk', 'jugendliche'] },
+  bus: { warten: 'bushaltestelle', fussweg: 'fussweg-bus', tafel: [29.2, 16.2, 32, 6.2], uhr: false, gruppen: ['herbert', 'herr-hund', 'pendler'] },
+};
+
+export function ortVon(mode: Leg['mode']): Ort {
+  const fz = fahrzeug(mode);
+  return fz === 'tram' ? 'tram' : fz === 'bus' ? 'bus' : 'bahn';
+}
+
+/** nächste Fahrt ab Abschnitt i (Fußwege übersprungen) */
+function naechsteFahrt(j: Journey, i: number): Leg | undefined {
+  for (let k = i; k < j.legs.length; k++) if (j.legs[k].kind !== 'walk') return j.legs[k];
+  return undefined;
+}
+
+export type Szene =
+  | { art: 'depot' }
+  /** ort: wohin es geht bzw. wo gewartet wird – nach dem Verkehrsmittel der nächsten Fahrt  */
+  | { art: 'fussweg'; ort: Ort; abfahrt: string; min: number; koffer?: boolean }
+  | { art: 'bahnsteig'; ort: Ort; gleis?: string; linie?: string; ziel?: string; abfahrt: string; min: number; koffer?: boolean; gruppe: string | null }
+  /** faehrt: zwischen tatsächlicher Abfahrt und Ankunft und nicht gerade an einem Zwischenhalt  */
+  | { art: 'fahrt'; fz: Fahrzeug; halt?: string; gruppe: string | null; faehrt: boolean };
+
+export function fahrzeug(mode: Leg['mode']): Fahrzeug {
+  if (mode === 'highspeed' || mode === 'longdistance' || mode === 'night') return 'fernverkehr';
+  if (mode === 'tram' || mode === 'subway') return 'tram';
+  if (mode === 'bus' || mode === 'coach') return 'bus';
+  return 'nahverkehr';
+}
+
+const ms = (iso?: string) => (iso ? Date.parse(iso) : NaN);
+const dep = (l: Leg) => l.from.departure ?? l.from.plannedDeparture ?? '';
+const arr = (l: Leg) => l.to.arrival ?? l.to.plannedArrival ?? '';
+
+function hash(s: string) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+/** je Fahrt fest eine Gruppe Mitreisender oder keine */
+export function gruppeFuer(tripId: string, legIndex: number, fz: Fahrzeug): string | null {
+  const g = GRUPPEN[fz];
+  const i = hash(`${tripId}:${legIndex}`) % (g.length + 1);
+  return i < g.length ? g[i] : null;
+}
+
+/**
+ * Bewegt sich das Fahrzeug gerade? Erst ab der tatsächlichen Abfahrt (Echtzeit, sonst Plan) – nicht schon nach dem Check-in –,
+ * bis zur Ankunft, und nicht während der Haltezeit an Zwischenhalten.
+ */
+export function faehrtGerade(l: Leg, now: number): boolean {
+  const ab = ms(dep(l));
+  const an = ms(arr(l));
+  if (!(now >= ab && now < an)) return false;
+  for (const s of l.stopovers) {
+    const a = ms(s.arrival ?? s.plannedArrival);
+    const d = ms(s.departure ?? s.plannedDeparture);
+    if (Number.isFinite(a) && Number.isFinite(d) && now >= a && now < d) return false;
+  }
+  return true;
+}
+
+function bahnsteig(l: Leg, now: number, tripId: string, legIndex: number): Szene {
+  const abfahrt = dep(l);
+  const ort = ortVon(l.mode);
+  const g = ORT[ort].gruppen;
+  const i = hash(`${tripId}:${legIndex}:warten`) % (g.length + 1);
+  return {
+    art: 'bahnsteig',
+    ort,
+    gruppe: i < g.length ? g[i] : null,
+    gleis: l.from.track ?? l.from.plannedTrack,
+    linie: l.line,
+    ziel: l.headsign ?? l.to.stop.name,
+    abfahrt,
+    min: Math.max(0, Math.round((ms(abfahrt) - now) / 60_000)),
+  };
+}
+
+/** Längere Reise (Fernverkehr dabei oder ≥ 3 h): die eigene Figur hat neben dem Rucksack einen kleinen Rollkoffer dabei (Wunsch 2026-12-16) */
+export function langeReise(j: Journey): boolean {
+  const legs = j.legs;
+  if (legs.some((l) => l.kind !== 'walk' && fahrzeug(l.mode) === 'fernverkehr')) return true;
+  const ab = ms(legs[0] ? dep(legs[0]) : undefined);
+  const an = ms(legs.length ? arr(legs[legs.length - 1]) : undefined);
+  return Number.isFinite(ab) && Number.isFinite(an) && an - ab >= 3 * 3600_000;
+}
+
+/** Szene für eine Reise zum Zeitpunkt now (reine Funktion, ohne Bilder) */
+export function szeneFuer(trip: { id: string; journey: Journey; boarding?: Boarding }, now = Date.now()): Szene {
+  const s = szeneOhneKoffer(trip, now);
+  return s.art === 'fussweg' || s.art === 'bahnsteig' ? { ...s, koffer: langeReise(trip.journey) } : s;
+}
+
+function szeneOhneKoffer(trip: { id: string; journey: Journey; boarding?: Boarding }, now: number): Szene {
+  const j = trip.journey;
+  const ph = progress(j, now, trip.boarding).phase;
+  if (ph.kind === 'arrived') return { art: 'depot' };
+  if (ph.kind === 'before') {
+    const l = j.legs[ph.legIndex];
+    const min = (ms(ph.departsAt) - now) / 60_000;
+    // beginnt die Verbindung selbst mit einem Fußweg, gilt dessen Dauer
+    const walk = j.legs.slice(0, ph.legIndex).reduce((s, x) => s + (x.walkMin ?? 0), 0) || FUSSWEG_MIN;
+    if (min > walk + PUFFER_MIN) return { art: 'depot' };
+    if (min > BAHNSTEIG_MIN) return { art: 'fussweg', ort: ortVon(l.mode), abfahrt: ph.departsAt, min: Math.round(min) };
+    return bahnsteig(l, now, trip.id, ph.legIndex);
+  }
+  if (ph.kind === 'riding') {
+    const l = j.legs[ph.legIndex];
+    if (l.kind === 'walk') {
+      const n = naechsteFahrt(j, ph.legIndex);
+      return { art: 'fussweg', ort: n ? ortVon(n.mode) : 'bahn', abfahrt: arr(l), min: Math.max(0, Math.round((ms(arr(l)) - now) / 60_000)) };
+    }
+    const fz = fahrzeug(l.mode);
+    return { art: 'fahrt', fz, halt: ph.next?.stop.name, gruppe: gruppeFuer(trip.id, ph.legIndex, fz), faehrt: faehrtGerade(l, now) };
+  }
+  // Umstieg (bzw. Fußweg am Ende)
+  const next = j.legs[ph.legIndex];
+  if (!next || next.kind === 'walk') {
+    const n = naechsteFahrt(j, ph.legIndex);
+    return { art: 'fussweg', ort: n ? ortVon(n.mode) : 'bahn', abfahrt: ph.departsAt, min: Math.max(0, Math.round((ms(ph.departsAt) - now) / 60_000)) };
+  }
+  let prevRide = ph.legIndex - 1;
+  while (prevRide >= 0 && j.legs[prevRide].kind === 'walk') prevRide--;
+  const walk = j.legs.slice(prevRide + 1, ph.legIndex).reduce((s, x) => s + (x.walkMin ?? 0), 0);
+  const ankunft = prevRide >= 0 ? ms(arr(j.legs[prevRide])) : NaN;
+  if (walk >= 5 && Number.isFinite(ankunft) && now < ankunft + walk * 60_000)
+    return { art: 'fussweg', ort: ortVon(next.mode), abfahrt: ph.departsAt, min: Math.max(0, Math.round((ms(ph.departsAt) - now) / 60_000)) };
+  return bahnsteig(next, now, trip.id, ph.legIndex);
+}
+
+interface Kandidat {
+  id: string;
+  journey: Journey;
+  boarding?: Boarding;
+  scope: string;
+}
+
+/** welche Reise die Szene zeigt: eigene vor geteilten, die erste mit einer Szene außer Depot */
+export function waehleReise(d: JourneyData | null, scope: string, now = Date.now()): { k: Kandidat; s: Szene } | null {
+  if (!d) return null;
+  const alle: Kandidat[] = [
+    ...d.trips.map((tr) => ({ id: tr.id, journey: tr.journey, boarding: tr.boarding, scope })),
+    ...d.viewing.map((v) => ({ id: `${v.scope}:${v.trip.id}`, journey: v.trip.journey, boarding: v.trip.boarding, scope: v.scope })),
+  ];
+  for (const k of alle) {
+    const s = szeneFuer(k, now);
+    if (s.art !== 'depot') return { k, s };
+  }
+  return null;
+}
+
+function useFigur(scope: string | null, figurFuer?: (scope: string) => Figurart | Promise<Figurart>): Figurart {
+  const cache = useRef(new Map<string, Figurart>());
+  const [f, setF] = useState<Figurart>('neutral');
+  useEffect(() => {
+    if (!scope || !figurFuer) return setF('neutral');
+    const c = cache.current.get(scope);
+    if (c) return setF(c);
+    let alive = true;
+    Promise.resolve(figurFuer(scope))
+      .then((r) => {
+        cache.current.set(scope, r);
+        if (alive) setF(r);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [scope, figurFuer]);
+  return f;
+}
+
+/** Jahreszeit der Kleidung: von der App vorgegeben (z. B. nach Außentemperatur), sonst Juni–August Sommer */
+function saisonNachMonat(): Saison {
+  const m = new Date().getMonth();
+  return m >= 5 && m <= 7 ? 'sommer' : 'winter';
+}
+
+/** Alle Szenen zum Durchschalten (Demomodus, nur Admin, nur dieses Gerät) */
+export function demoSzenen(now = Date.now()): Szene[] {
+  const in8 = new Date(now + 8 * 60_000).toISOString();
+  const in2 = new Date(now + 2 * 60_000).toISOString();
+  const out: Szene[] = [
+    { art: 'depot' },
+    { art: 'fussweg', ort: 'bahn', abfahrt: in8, min: 8 },
+    { art: 'fussweg', ort: 'bahn', abfahrt: in8, min: 8, koffer: true },
+    { art: 'bahnsteig', ort: 'bahn', gleis: '9', linie: 'ICE 590', ziel: 'Leipzig Hbf', abfahrt: in2, min: 2, koffer: true, gruppe: null },
+  ];
+  const warten: Record<Ort, [string, string]> = { bahn: ['RE 60', 'Frankfurt (Main) Hbf'], tram: ['8', 'Alsbach'], bus: ['K55', 'Ober-Ramstadt'] };
+  for (const ort of ['bahn', 'tram', 'bus'] as Ort[]) {
+    if (ort !== 'bahn') out.push({ art: 'fussweg', ort, abfahrt: in8, min: 8 });
+    for (const g of [null, ...ORT[ort].gruppen])
+      out.push({ art: 'bahnsteig', ort, gleis: ort === 'bahn' ? '7' : undefined, linie: warten[ort][0], ziel: warten[ort][1], abfahrt: in2, min: 2, gruppe: g });
+  }
+  const halte: Record<Fahrzeug, string> = { fernverkehr: 'Frankfurt (Main) Flughafen', nahverkehr: 'Langen (Hess)', tram: 'Luisenplatz', bus: 'Bahnhof' };
+  for (const fz of Object.keys(GRUPPEN) as Fahrzeug[]) for (const g of [null, ...GRUPPEN[fz]]) out.push({ art: 'fahrt', fz, halt: halte[fz], gruppe: g, faehrt: true });
+  return out;
+}
+
+const Z = ({ x, y, d }: { x: number; y: number; d: number }) => (
+  <span class="rs-z" style={{ left: `${x}%`, top: `${y}%`, animationDelay: `${d}s` }}>
+    z<span>z</span>
+    <span>z</span>
+  </span>
+);
+
+function Uhr() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 20_000);
+    return () => clearInterval(id);
+  }, []);
+  const m = now.getMinutes();
+  const h = (now.getHours() % 12) + m / 60;
+  return (
+    <svg class="rs-uhr" viewBox="-50 -50 100 100" aria-hidden="true">
+      {Array.from({ length: 12 }, (_, i) => (
+        <rect x="-1.5" y="-46" width="3" height={i % 3 ? 7 : 11} fill="#1f2937" transform={`rotate(${i * 30})`} />
+      ))}
+      <rect x="-2.5" y="-26" width="5" height="30" rx="2" fill="#111827" transform={`rotate(${h * 30})`} />
+      <rect x="-1.8" y="-40" width="3.6" height="44" rx="1.5" fill="#111827" transform={`rotate(${m * 6})`} />
+      <circle r="3.5" fill="#b91c1c" />
+    </svg>
+  );
+}
+
+/** Rollkoffer gibt es nur für die eigene Figur (Bilder der App); Alex bleibt beim Rucksack */
+const mitKoffer = (figur: Figur, koffer?: boolean) => (koffer && figur.startsWith('eigene') ? `${figur}-koffer` : figur);
+
+/** Text unten über der sichtbaren Fläche (nicht am Bild, das oben/unten beschnitten wird) */
+const mitText = (stage: preact.JSX.Element, text: string) => (
+  <>
+    {stage}
+    <p class="rs-unten">{text}</p>
+  </>
+);
+
+export interface TravelSceneProps {
+  data: JourneyData | null;
+  /** Bereich der eigenen Reisen (für figurFuer) */
+  scope: string;
+  demo?: Szene | null;
+  lang?: Lang;
+  /** Figur je Bereich (eigene Reisen: scope, geteilte: ViewingTrip.scope); ohne → immer Alex */
+  figurFuer?: (scope: string) => Figurart | Promise<Figurart>;
+  /** Kleidung; ohne → Juni–August Sommer */
+  saison?: Saison;
+  /** Bilder der App (Name ohne Endung → URL), z. B. die eigene Figur „fernverkehr-eigene-winter“ */
+  bilder?: Record<string, string>;
+}
+
+export function TravelScene({ data, scope, demo, lang = 'de', figurFuer, saison: saisonVorgabe, bilder }: TravelSceneProps) {
+  const i = useMemo(() => i18n(lang), [lang]);
+  const t = i.t;
+  const fmtTime = i.time;
+  const bild = (name: string) => holeBild(name, bilder);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+  const gewaehlt = useMemo(() => waehleReise(data, scope, now), [data, scope, now]);
+  const szene: Szene = demo ?? gewaehlt?.s ?? { art: 'depot' };
+  const figurArt = useFigur(demo ? scope : (gewaehlt?.k.scope ?? null), figurFuer);
+  const saison = saisonVorgabe ?? saisonNachMonat();
+  const figur: Figur = `${figurArt === 'eigene' ? 'eigene' : 'alex'}-${saison}`;
+
+  if (szene.art === 'depot')
+    return mitText(
+      <div class="rs-stage" role="img" aria-label={t('rsDepot')}>
+        <img class="rs-ebene rs-atmen" src={bild('depot')} alt="" />
+        <Z x={22} y={48} d={0} />
+        <Z x={44} y={49} d={1.1} />
+        <Z x={62} y={43} d={2.2} />
+        <Z x={86} y={48} d={0.6} />
+      </div>,
+      t('rsDepot'),
+    );
+  if (szene.art === 'fussweg')
+    return mitText(
+      <div class="rs-stage" role="img" aria-label={t('rsWalk')}>
+        <img class="rs-ebene" src={bild(`${ORT[szene.ort].fussweg}-grund`)} alt="" />
+        <img class="rs-ebene rs-gehen" src={bild(`${ORT[szene.ort].fussweg}-${mitKoffer(figur, szene.koffer)}`)} alt="" />
+      </div>,
+      t('rsWalkLine', { time: fmtTime(szene.abfahrt), min: szene.min, walk: FUSSWEG_MIN }),
+    );
+  if (szene.art === 'bahnsteig') {
+    const o = ORT[szene.ort];
+    const [tl, tt, tw, th] = o.tafel;
+    return (
+      <div class="rs-stage" role="img" aria-label={t(szene.ort === 'bahn' ? 'rsPlatform' : 'rsStop')}>
+        <img class="rs-ebene" src={bild(`${o.warten}-grund`)} alt="" />
+        {szene.gruppe && <img class="rs-ebene" src={bild(`${o.warten}-mit-${szene.gruppe}-${saison}`)} alt="" />}
+        <div class={`rs-tafel rs-tafel-${szene.ort}`} style={{ left: `${tl}%`, top: `${tt}%`, width: `${tw}%`, height: `${th}%` }}>
+          <span class="rs-tafel-gleis">{szene.gleis ? t('rsTrack', { track: szene.gleis }) : szene.linie ?? ''}</span>
+          <span class="rs-tafel-min">{t('rsInMin', { min: szene.min })}</span>
+          <span class="rs-tafel-zeile">
+            {fmtTime(szene.abfahrt)} {szene.gleis ? (szene.linie ?? '') : ''}
+          </span>
+          <span class="rs-tafel-ziel">{szene.ziel ?? ''}</span>
+        </div>
+        {o.uhr && <Uhr />}
+        <img class="rs-ebene" src={bild(`${o.warten}-${mitKoffer(figur, szene.koffer)}`)} alt="" />
+      </div>
+    );
+  }
+  const c = FZ[szene.fz];
+  return (
+    <div class={`rs-stage rs-${szene.fz}${szene.faehrt ? '' : ' rs-steht'}`} role="img" aria-label={t('rsRide')}>
+      {/* draußen: Fläche in der Ebene des Seitenfensters (perspektivisch in die Tiefe), Landschaft kommt aus der Tiefe auf uns zu */}
+      <div class="rs-draussen" style={{ perspectiveOrigin: `50% ${c.band[0] + c.band[1] / 2}%` }}>
+        <div class="rs-band" style={{ top: `${c.band[0]}%`, height: `${c.band[1]}%`, animationDuration: `${c.tempo}s` }}>
+          <img src={bild(`band-${c.draussen}`)} alt="" />
+          <img src={bild(`band-${c.draussen}`)} alt="" />
+        </div>
+      </div>
+      {szene.fz === 'tram' && szene.faehrt && <div class="rs-blitz" />}
+      <div class="rs-ruetteln">
+        <img class="rs-ebene" src={bild(`${szene.fz}-${figur}`)} alt="" />
+        {szene.gruppe && <img class="rs-ebene" src={bild(`${szene.fz}-mit-${szene.gruppe}-${saison}`)} alt="" />}
+        {szene.fz === 'fernverkehr' && <span class="rs-dampf" />}
+        <div class="rs-anzeige" style={{ left: `${c.anzeige[0]}%`, top: `${c.anzeige[1]}%`, width: `${c.anzeige[2]}%`, height: `${c.anzeige[3]}%` }}>
+          <span>{szene.halt ? t('rsNextStop', { stop: szene.halt }) : ''}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Ab dieser Innenbreite (und nur im Querformat) erscheint rechts die Szene – alle iPads quer, Mac */
+const SZENE_AB_PX = 860;
+
+/** Breit genug für die Szene? Unter der Grenze wird sie gar nicht gerendert (iPhone/Kindle laden keine Bilder). */
+function useBreit(ref: { current: HTMLElement | null }) {
+  const [breit, setBreit] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const quer = window.matchMedia('(orientation: landscape)');
+    const pruefen = () => setBreit(quer.matches && el.clientWidth >= SZENE_AB_PX);
+    const ro = new ResizeObserver(pruefen);
+    ro.observe(el);
+    quer.addEventListener('change', pruefen);
+    pruefen();
+    return () => {
+      ro.disconnect();
+      quer.removeEventListener('change', pruefen);
+    };
+  }, [ref]);
+  return breit;
+}
+
+export interface MitSzeneProps extends Omit<TravelSceneProps, 'demo'> {
+  /** Demomodus „Szenen ansehen“ (z. B. nur für Bearbeiter) */
+  demoErlaubt?: boolean;
+  /** zusätzliche CSS-Klasse der Hülle */
+  klasse?: string;
+  children: ComponentChildren;
+}
+
+/**
+ * Hülle: links der Inhalt (z. B. JourneyView), rechts – nur wenn breit genug und im Querformat – die Reiseszene (Aufteilung 2:1,
+ * Bild 5:6 in voller Spaltenbreite, wandert beim Scrollen mit). Unter der Grenze wird die Szene nicht gerendert (lädt nichts).
+ */
+export function MitSzene({ data, scope, demoErlaubt = false, klasse = '', lang = 'de', figurFuer, saison, bilder, children }: MitSzeneProps) {
+  const i = useMemo(() => i18n(lang), [lang]);
+  const t = i.t;
+  const ref = useRef<HTMLDivElement>(null);
+  const breit = useBreit(ref);
+  // Demomodus (nur dieses Gerät): große Pfeile links/rechts schalten durch alle Szenen, ✕ beendet
+  const [demo, setDemo] = useState<number | null>(null);
+  const szenen = useMemo(() => demoSzenen(), []);
+  const n = szenen.length;
+  return (
+    <div class={`${klasse}${breit ? ' rs-split' : ''}`} ref={ref}>
+      <div class="rs-links">{children}</div>
+      {breit && (
+        <div class="rs-szene">
+          <TravelScene data={data} scope={scope} demo={demo === null ? null : szenen[demo]} lang={lang} figurFuer={figurFuer} saison={saison} bilder={bilder} />
+          {demoErlaubt &&
+            (demo === null ? (
+              <div class="rs-demo">
+                <button type="button" onClick={() => setDemo(0)}>
+                  {t('rsDemo')}
+                </button>
+              </div>
+            ) : (
+              <>
+                <div class="rs-demo">
+                  <span>{t('rsDemoPos', { n: demo + 1, all: n })}</span>
+                  <button type="button" aria-label={t('rsDemoStop')} onClick={() => setDemo(null)}>
+                    ✕
+                  </button>
+                </div>
+                <button type="button" class="rs-pfeil rs-pfeil-zurueck" aria-label={t('rsDemoPrev')} onClick={() => setDemo((demo + n - 1) % n)}>
+                  ‹
+                </button>
+                <button type="button" class="rs-pfeil rs-pfeil-vor" aria-label={t('rsDemoNext')} onClick={() => setDemo((demo + 1) % n)}>
+                  ›
+                </button>
+              </>
+            ))}
+        </div>
+      )}
+    </div>
+  );
+}
