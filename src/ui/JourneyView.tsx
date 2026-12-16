@@ -1393,12 +1393,23 @@ export interface SharedViewProps {
   vehicleUrl?: string | null;
   /** weitere Quellen der einbindenden App für „Quellen & Lizenzen“ */
   extraSources?: SourceRef[];
+  /** nach jedem Laden: die geteilte Reise samt allen Feldern der Antwort (auch zusätzlichen der einbindenden App) */
+  onData?: (d: SharedData) => void;
+}
+
+/** Antwort eines Teilen-Links; die einbindende App darf weitere Felder ergänzen */
+export interface SharedData {
+  trip: SharedTripView;
+  expiresAt: string;
+  sharedBy: string | null;
+  avatar?: string | null;
+  [extra: string]: unknown;
 }
 
 const noApi = new Proxy({}, { get: () => () => Promise.reject(new Error('read-only')) }) as JourneyApi;
 
 /** Nur ansehen: Reise mit Live-Stand, ohne Anmeldung und ohne Ticketangaben; „abgelaufen“ nach Ablauf */
-export function SharedView({ dataUrl, avatarUrl, lang = 'de', liteUrl, refreshMs = 60_000, vehicleUrl, extraSources }: SharedViewProps) {
+export function SharedView({ dataUrl, avatarUrl, lang = 'de', liteUrl, refreshMs = 60_000, vehicleUrl, extraSources, onData }: SharedViewProps) {
   const i = useMemo(() => i18n(lang), [lang]);
   const [data, setData] = useState<{ trip: SharedTripView; expiresAt: string; sharedBy: string | null; avatar?: string | null } | null>(null);
   const version = data?.avatar ?? null;
@@ -1449,6 +1460,8 @@ export function SharedView({ dataUrl, avatarUrl, lang = 'de', liteUrl, refreshMs
   const [state, setState] = useState<'loading' | 'ok' | 'expired' | 'not-found' | 'error'>('loading');
   useTick(30_000);
 
+  const onSharedRef = useRef(onData);
+  onSharedRef.current = onData;
   const load = useCallback(() => {
     if (document.visibilityState !== 'visible') return;
     fetch(dataUrl, { credentials: 'omit' })
@@ -1456,8 +1469,10 @@ export function SharedView({ dataUrl, avatarUrl, lang = 'de', liteUrl, refreshMs
         if (res.status === 410) return setState('expired');
         if (res.status === 404) return setState('not-found');
         if (!res.ok) return setState((s) => (s === 'ok' ? 'ok' : 'error'));
-        setData(await res.json());
+        const d = (await res.json()) as SharedData;
+        setData(d);
         setState('ok');
+        onSharedRef.current?.(d);
       })
       .catch(() => setState((s) => (s === 'ok' ? 'ok' : 'error')));
   }, [dataUrl]);
@@ -1684,10 +1699,12 @@ export interface ViewingViewProps {
   lang?: Lang;
   refreshMs?: number;
   extraSources?: SourceRef[];
+  /** nach jedem Laden (wie bei JourneyView; trips ist hier immer leer) */
+  onData?: (d: JourneyData) => void;
 }
 
 /** Seite „Geteilte Reisen“ ohne Widget: alle Reisen, die andere gerade mit der angemeldeten Person teilen */
-export function ViewingView({ api, lang = 'de', refreshMs = 60_000, extraSources }: ViewingViewProps) {
+export function ViewingView({ api, lang = 'de', refreshMs = 60_000, extraSources, onData }: ViewingViewProps) {
   const i = useMemo(() => i18n(lang), [lang]);
   const [items, setItems] = useState<ViewingTrip[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -1701,6 +1718,8 @@ export function ViewingView({ api, lang = 'de', refreshMs = 60_000, extraSources
   );
   const ctx = useMemo(() => ({ api: noApi, i, shareUrl: defaultShareUrl, station }), [i, station]);
   useTick(30_000);
+  const onViewingRef = useRef(onData);
+  onViewingRef.current = onData;
   const load = useCallback(() => {
     if (document.visibilityState !== 'visible' || !api.viewing) return;
     api
@@ -1708,6 +1727,7 @@ export function ViewingView({ api, lang = 'de', refreshMs = 60_000, extraSources
       .then((r) => {
         setItems(r.viewing);
         setFailed(false);
+        onViewingRef.current?.({ trips: [], viewing: r.viewing });
       })
       .catch(() => setFailed(true));
   }, [api]);
