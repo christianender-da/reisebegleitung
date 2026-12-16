@@ -21,6 +21,10 @@ import {
   demoJourney,
   demoScene,
   isDemoJourney,
+  isCarJourney,
+  applyCarAction,
+  CAR_ACTIONS,
+  type CarAction,
   isDemoStop,
   matchesDemo,
   liftedFor,
@@ -299,7 +303,9 @@ export function parseAvatar(dataUrl: unknown): Omit<Avatar, 'version'> | null {
 const shareExpiry = (arriveAt: string) => new Date(Date.parse(arriveAt) + SHARE_AFTER_ARRIVAL_MS).toISOString();
 
 /** Ist ein Live-Abgleich fällig? (3 h vor Abfahrt bis 30 min nach Ankunft; vor Abfahrt seltener) */
-export function refreshDue(r: Pick<TripRecord, 'departAt' | 'arriveAt' | 'refreshedAt'>, t: number): boolean {
+export function refreshDue(r: Pick<TripRecord, 'departAt' | 'arriveAt' | 'refreshedAt'> & { journey?: Journey }, t: number): boolean {
+  // Autoreisen: keine Fahrplandaten zum Abgleichen (Position und Ankunft rechnet core/car.ts aus Zeit und Pausen)
+  if (r.journey && isCarJourney(r.journey)) return false;
   const dep = Date.parse(r.departAt);
   if (t < dep - LIVE_BEFORE_MS || t > Date.parse(r.arriveAt) + LIVE_AFTER_MS) return false;
   if (!r.refreshedAt) return true;
@@ -322,6 +328,27 @@ function defaultCache(): CacheLike | null {
 
 export function parseTicket(v: unknown): Ticket | null {
   return typeof v === 'string' && (TICKETS as string[]).includes(v) ? (v as Ticket) : null;
+}
+
+/** Ort für Autoreisen: „lat,lon“ */
+const LATLON = /^(-?\d{1,2}(?:\.\d{1,7})?),(-?\d{1,3}(?:\.\d{1,7})?)$/;
+function parseLatLon(id: string, name: string | undefined): { name: string; lat: number; lon: number } | null {
+  const m = LATLON.exec(id);
+  if (!m) return null;
+  const lat = Number(m[1]);
+  const lon = Number(m[2]);
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return { name: (name?.trim() || `${lat.toFixed(4)}, ${lon.toFixed(4)}`).slice(0, 100), lat, lon };
+}
+
+export interface CarPlanQuery {
+  /** „lat,lon“ aus searchPlaces */
+  from: string;
+  to: string;
+  fromName?: string;
+  toName?: string;
+  time?: string;
+  arriveBy: boolean;
 }
 
 export interface PlanQuery {
@@ -582,6 +609,7 @@ export function createJourneyService(opts: JourneyServiceOptions) {
   }
 
   async function refresh(r: TripRecord): Promise<{ record: TripRecord; stale: boolean }> {
+    if (isCarJourney(r.journey)) return { record: r, stale: false };
     const res = await refreshJourney(r.journey, cachedTrip);
     res.journey = await withTracks(carryIrisTracks(r.journey, res.journey));
     const refreshedAt = nowIso();
@@ -726,6 +754,50 @@ export function createJourneyService(opts: JourneyServiceOptions) {
       return { planId, journeys };
     },
 
+    /** Ortssuche für Autoreisen (Adressen, Orte, Halte), 1 Tag gemerkt */
+    async searchPlaces(q: string): Promise<StopHit[]> {
+      const text = q.trim().slice(0, 80);
+      if (text.length < 2 || !client.searchPlaces) return [];
+      const k = key(`places/${encodeURIComponent(text.toLowerCase())}`);
+      const hit = cache ? await cache.match(k) : undefined;
+      if (hit) return hit.json();
+      const hits = await client.searchPlaces(text, 8);
+      if (cache) await cache.put(k, new Response(JSON.stringify(hits), { headers: { 'Cache-Control': 'max-age=86400' } }));
+      return hits;
+    },
+
+    /** Autoroute (Transitous directModes=CAR); wie plan() 30 min gemerkt, „Übernehmen“ mit planId + 0 */
+    async planCar(q: CarPlanQuery): Promise<{ planId: string; journeys: Journey[] }> {
+      const from = parseLatLon(q.from, q.fromName);
+      const to = parseLatLon(q.to, q.toName);
+      if (!from || !to || !client.planCar) throw new JourneyError('bad-request');
+      let time: string | undefined;
+      if (q.time) {
+        const t = Date.parse(q.time);
+        if (!Number.isFinite(t) || t < Date.now() - 86400_000 || t > Date.now() + 180 * 86400_000) throw new JourneyError('bad-request');
+        time = new Date(t).toISOString();
+      }
+      const j = await client.planCar({ from, to, time, arriveBy: q.arriveBy });
+      const journeys = j ? [{ ...j, title: { from: from.name, to: to.name } }] : [];
+      const planId = randomId(12);
+      if (cache) await cache.put(key(`plan/${planId}`), new Response(JSON.stringify(journeys), { headers: { 'Cache-Control': `max-age=${PLAN_TTL_S}` } }));
+      else memory.set(planId, journeys);
+      return { planId, journeys };
+    },
+
+    /** Autoreise: Losgefahren, Pause/Weiter, Dach auf/zu/automatisch */
+    async carAction(scope: string, id: string, action: unknown): Promise<TripView> {
+      if (typeof action !== 'string' || !(CAR_ACTIONS as string[]).includes(action)) throw new JourneyError('bad-request');
+      const r = await store.get(scope, id);
+      if (!r) throw new JourneyError('not-found');
+      if (!isCarJourney(r.journey)) throw new JourneyError('bad-request');
+      const journey = applyCarAction(r.journey, action as CarAction);
+      const arriveAt = journey.legs[0].to.arrival ?? r.arriveAt;
+      const t = nowIso();
+      await store.updateLive(r.id, journey, arriveAt, t);
+      return view({ record: { ...r, journey, arriveAt, refreshedAt: t } }, Date.now());
+    },
+
     async createTrip(scope: string, owner: string, b: { planId?: unknown; index?: unknown; ticket?: unknown; dticket?: unknown }): Promise<string> {
       const ticket = parseTicket(b.ticket);
       if (!ticket || typeof b.planId !== 'string' || !/^[\w-]{8,40}$/.test(b.planId) || typeof b.index !== 'number') throw new JourneyError('bad-request');
@@ -738,7 +810,7 @@ export function createJourneyService(opts: JourneyServiceOptions) {
       const chosen = journeys[b.index];
       if (!chosen) throw new JourneyError('bad-request');
       const demo = isDemoJourney(chosen);
-      const j = demo ? chosen : await withTracks(chosen);
+      const j = demo || isCarJourney(chosen) ? chosen : await withTracks(chosen);
       const dticket = ticket === 'dticket' || b.dticket === true;
       const id = randomId();
       const t = nowIso();

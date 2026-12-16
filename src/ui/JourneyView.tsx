@@ -35,6 +35,9 @@ import {
   isDemoStop,
   type NearbyView,
   type StationView,
+  carProgress,
+  isCarJourney,
+  type CarAction,
 } from '../core/index.ts';
 import type { GrantInfo, ShareInfo, SharedTripView, ShareTarget, TripView, ViewingTrip } from '../server/service.ts';
 import { JourneyApiError, stationQuery, type JourneyApi } from './api.ts';
@@ -73,6 +76,8 @@ const Ctx = createContext<{
   compact?: boolean;
   nerd?: boolean;
   vehicle?: VehicleSource;
+  /** Autoreisen: Schalter „Dach auf/zu“ anbieten (die App weiß, ob das Auto ein Cabrio ist) */
+  cabrio?: boolean;
 }>(null as never);
 /** Reise in der Oberfläche: eigene (mit Ticket) oder geteilte (ohne Ticketangaben) */
 type AnyTrip = Omit<TripView, 'ticket' | 'dticket'> & { ticket?: Ticket; dticket?: boolean };
@@ -254,6 +259,7 @@ function TripCard({ trip, canEdit, onChanged, onReplan }: { trip: AnyTrip; canEd
   const alts = trip.alternatives && (canEdit || trip.alternatives.reason !== 'manual') ? trip.alternatives : null;
 
   const [sharing, setSharing] = useState(false);
+  const car = isCarJourney(j);
 
   async function remove() {
     if (!confirm(i.t('confirmDelete'))) return;
@@ -270,7 +276,10 @@ function TripCard({ trip, canEdit, onChanged, onReplan }: { trip: AnyTrip; canEd
             {ends.from} → {ends.to}
           </h3>
           <div class="rb-muted rb-small">
-            {[start ? i.day(start) : '', trip.ticket ? i.t(TICKET_KEYS[trip.ticket]) : '', trip.ticket && trip.dticket && trip.ticket !== 'dticket' ? i.t('withDTicket') : '']
+            {(car
+              ? [start ? i.day(start) : '', i.t('carTitle'), j.legs[0].distanceM ? i.t('km', { n: Math.round(j.legs[0].distanceM / 1000) }) : '']
+              : [start ? i.day(start) : '', trip.ticket ? i.t(TICKET_KEYS[trip.ticket]) : '', trip.ticket && trip.dticket && trip.ticket !== 'dticket' ? i.t('withDTicket') : '']
+            )
               .filter(Boolean)
               .join(' · ')}
           </div>
@@ -282,12 +291,14 @@ function TripCard({ trip, canEdit, onChanged, onReplan }: { trip: AnyTrip; canEd
           {i.t('demoNote', { n: trip.demo.scene, total: trip.demo.scenes, scene: i.t(`demo_${trip.demo.key.replace(/-/g, '_')}` as Key), time: i.time(trip.demo.next) })}
         </p>
       )}
-      <Status j={j} now={now} boarding={boarding} />
-      {trip.replaced && <RevertBox trip={trip} canEdit={canEdit} onChanged={onChanged} />}
-      {canEdit && change && trip.replacedFrom !== change.keepLegs && !(trip.alternatives && trip.alternatives.origin.id === change.origin.id) && (
+      {car && <CarStatus trip={trip} canEdit={canEdit} onChanged={onChanged} />}
+      {!car && <Status j={j} now={now} boarding={boarding} />}
+      {!car && trip.replaced && <RevertBox trip={trip} canEdit={canEdit} onChanged={onChanged} />}
+      {!car && canEdit && change && trip.replacedFrom !== change.keepLegs && !(trip.alternatives && trip.alternatives.origin.id === change.origin.id) && (
         <ChangeOffer trip={trip} at={change.origin.name} arrives={change.time} onChanged={onChanged} />
       )}
-      {alts &&
+      {!car &&
+        alts &&
         (compact ? (
           <p class="rb-alt-note">
             <MissedIcon />
@@ -296,10 +307,10 @@ function TripCard({ trip, canEdit, onChanged, onReplan }: { trip: AnyTrip; canEd
         ) : (
           <AlternativesBox trip={trip} canEdit={canEdit} onChanged={onChanged} />
         ))}
-      {canEdit && bs.prompt && !(bs.prompt.kind === 'missed' && trip.alternatives?.options.length) && (
+      {!car && canEdit && bs.prompt && !(bs.prompt.kind === 'missed' && trip.alternatives?.options.length) && (
         <BoardingPrompt trip={trip} prompt={bs.prompt} onChanged={onChanged} onReplan={onReplan} />
       )}
-      {compact ? (
+      {car ? null : compact ? (
         <Whereabouts j={j} now={now} boarding={boarding} tripId={trip.id} />
       ) : (
         <>
@@ -336,6 +347,8 @@ export interface JourneyViewProps {
   extraSources?: SourceRef[];
   /** nach jedem Laden: eigene und geteilte Reisen (z. B. für eine eigene Darstellung der einbindenden App) */
   onData?: (d: JourneyData) => void;
+  /** Autoreisen: Schalter „Dach auf/zu“ anbieten (ab 0.19.0) */
+  cabrio?: boolean;
 }
 
 /** Was `onData` bekommt: eigene Reisen dieses Bereichs und Reisen, die andere mit der Person teilen */
@@ -345,7 +358,7 @@ export interface JourneyData {
 }
 
 /** Hauptansicht: alle Reisen mit Live-Stand + (für Berechtigte) „Reise anlegen“ */
-export function JourneyView({ api, canEdit, lang = 'de', refreshMs = 60_000, shareUrl = defaultShareUrl, extraSources, onData }: JourneyViewProps) {
+export function JourneyView({ api, canEdit, lang = 'de', refreshMs = 60_000, shareUrl = defaultShareUrl, extraSources, onData, cabrio = false }: JourneyViewProps) {
   const i = useMemo(() => i18n(lang), [lang]);
   const [data, setData] = useState<{ trips: TripView[]; viewing?: ViewingTrip[]; dticket?: boolean; avatar?: string | null } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -379,8 +392,8 @@ export function JourneyView({ api, canEdit, lang = 'de', refreshMs = 60_000, sha
     [api],
   );
   const ctx = useMemo(
-    () => ({ api, i, shareUrl, avatar: avatarVersion ? api.avatarUrl(avatarVersion) : undefined, nerd: nerd && !!vehicle, vehicle, station }),
-    [api, i, shareUrl, avatarVersion, nerd, vehicle, station],
+    () => ({ api, i, shareUrl, avatar: avatarVersion ? api.avatarUrl(avatarVersion) : undefined, nerd: nerd && !!vehicle, vehicle, station, cabrio }),
+    [api, i, shareUrl, avatarVersion, nerd, vehicle, station, cabrio],
   );
   useTick(30_000);
   const onDataRef = useRef(onData);
@@ -1103,7 +1116,7 @@ function BoardingPrompt({
 
 // ---------- Reise anlegen ----------
 
-function StopField({ label, value, onChange }: { label: string; value: StopHit | null; onChange: (h: StopHit | null) => void }) {
+function StopField({ label, value, onChange, places = false }: { label: string; value: StopHit | null; onChange: (h: StopHit | null) => void; places?: boolean }) {
   const { api, i } = useContext(Ctx);
   const [text, setText] = useState('');
   const [hits, setHits] = useState<StopHit[] | null>(null);
@@ -1117,8 +1130,7 @@ function StopField({ label, value, onChange }: { label: string; value: StopHit |
     }
     let alive = true;
     const timer = setTimeout(() => {
-      api
-        .stops(q)
+      (places && api.places ? api.places(q) : api.stops(q))
         .then((r) => {
           if (!alive) return;
           setHits(r.hits);
@@ -1130,7 +1142,7 @@ function StopField({ label, value, onChange }: { label: string; value: StopHit |
       alive = false;
       clearTimeout(timer);
     };
-  }, [text, api]);
+  }, [text, api, places]);
 
   return (
     <div class="rb-field">
@@ -1139,7 +1151,7 @@ function StopField({ label, value, onChange }: { label: string; value: StopHit |
         <input
           type="search"
           value={value && !text ? value.name : text}
-          placeholder={i.t('stopPlaceholder')}
+          placeholder={i.t(places ? 'placePlaceholder' : 'stopPlaceholder')}
           autocomplete="off"
           onInput={(e) => {
             setText((e.target as HTMLInputElement).value);
@@ -1257,6 +1269,10 @@ function NewTrip({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Key | null>(null);
   const hasD = dticket || ticket === 'dticket';
+  const [art, setArt] = useArt();
+  // Autoreisen nur, wenn die API sie anbietet (eigene Umsetzungen ohne places/planCar bleiben reine Bahn)
+  const carOk = !!(api.places && api.planCar);
+  if (carOk && art === 'auto') return <CarForm onDone={onDone} switcher={<ArtSwitch art={art} onChange={setArt} />} />;
 
   async function search(at?: string, later = false) {
     if (!from || !to) {
@@ -1300,6 +1316,7 @@ function NewTrip({
       }}
     >
       <h3>{i.t('newTrip')}</h3>
+      {carOk && <ArtSwitch art={art} onChange={setArt} />}
       <StopField label={i.t('from')} value={from} onChange={setFrom} />
       <div class="rb-row">
         <span class="rb-spacer" />
@@ -2299,5 +2316,308 @@ export function StationPanel({ load, imageUrl, nearby, lang = 'de' }: StationPan
         {data && typeof data === 'object' && <StationCard v={data} image={data.wiki?.image ? imageUrl : undefined} nearby={nearby} />}
       </div>
     </Ctx.Provider>
+  );
+}
+
+// ---------- Autoreisen (ab 0.19.0) ----------
+
+type Art = 'bahn' | 'auto';
+
+/** zuletzt gewähltes Verkehrsmittel beim Anlegen (nur dieses Gerät) */
+function useArt(): [Art, (a: Art) => void] {
+  const [art, setArt] = useState<Art>(() => {
+    try {
+      return localStorage.getItem('rb-art') === 'auto' ? 'auto' : 'bahn';
+    } catch {
+      return 'bahn';
+    }
+  });
+  return [
+    art,
+    (a) => {
+      setArt(a);
+      try {
+        localStorage.setItem('rb-art', a);
+      } catch {
+        /* privat */
+      }
+    },
+  ];
+}
+
+const TrainSvg = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <rect x="5" y="3" width="14" height="14" rx="3" />
+    <path d="M5 11h14M9 21l2-4M15 21l-2-4" />
+  </svg>
+);
+const CarSvg = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M3 16v-3l2-5h14l2 5v3z" />
+    <path d="M3 13h18" />
+    <circle cx="7.5" cy="16.5" r="1.8" />
+    <circle cx="16.5" cy="16.5" r="1.8" />
+  </svg>
+);
+
+/** Umschalter Bahn | Auto (Platz für weitere, z. B. Flug) */
+function ArtSwitch({ art, onChange }: { art: Art; onChange: (a: Art) => void }) {
+  const i = useI();
+  const b = (a: Art, icon: JSX.Element, label: string) => (
+    <button type="button" role="radio" aria-checked={art === a} onClick={() => onChange(a)}>
+      {icon}
+      {label}
+    </button>
+  );
+  return (
+    <div class="rb-modes" role="radiogroup" aria-label={i.t('modeSwitch')}>
+      {b('bahn', <TrainSvg />, i.t('modeRail'))}
+      {b('auto', <CarSvg />, i.t('modeCar'))}
+    </div>
+  );
+}
+
+/** Dauer „4 h 05“ bzw. „25 min“ */
+function dauer(min: number) {
+  const m = Math.max(0, Math.round(min));
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
+}
+
+/** Reise anlegen – Auto: Start und Ziel als Adresse/Ort, eine Route von Transitous */
+function CarForm({ onDone, switcher }: { onDone: (saved: boolean) => void; switcher: JSX.Element }) {
+  const { api, i } = useContext(Ctx);
+  const [from, setFrom] = useState<StopHit | null>(null);
+  const [to, setTo] = useState<StopHit | null>(null);
+  const [time, setTime] = useState(localInput(new Date()));
+  const [arriveBy, setArriveBy] = useState(false);
+  const [result, setResult] = useState<{ planId: string; journeys: Journey[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Key | null>(null);
+  const label = (h: StopHit) => (h.place && h.kind === 'address' ? `${h.name}, ${h.place}` : h.name);
+
+  async function search() {
+    if (!from || !to) {
+      setError('pickStops');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      setResult(await api.planCar!({ from: from.id, to: to.id, fromName: label(from), toName: label(to), time: new Date(time).toISOString(), arriveBy }));
+    } catch {
+      setError('unavailable');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function take() {
+    if (!result) return;
+    setBusy(true);
+    try {
+      await api.createTrip({ planId: result.planId, index: 0, ticket: 'other', dticket: false });
+      onDone(true);
+    } catch (e) {
+      setError(e instanceof JourneyApiError && e.code === 'plan-expired' ? 'planExpired' : 'unavailable');
+      setBusy(false);
+    }
+  }
+
+  const j = result?.journeys[0];
+  return (
+    <form
+      class="rb-new"
+      onSubmit={(e) => {
+        e.preventDefault();
+        search();
+      }}
+    >
+      <h3>{i.t('newTrip')}</h3>
+      {switcher}
+      <StopField label={i.t('from')} value={from} onChange={setFrom} places />
+      <div class="rb-row">
+        <span class="rb-spacer" />
+        <button
+          type="button"
+          class="rb-btn rb-btn-small"
+          aria-label={i.t('swap')}
+          title={i.t('swap')}
+          onClick={() => {
+            setFrom(to);
+            setTo(from);
+          }}
+        >
+          ⇅
+        </button>
+      </div>
+      <StopField label={i.t('to')} value={to} onChange={setTo} places />
+      <div class="rb-row rb-wrap">
+        <select value={arriveBy ? '1' : '0'} onChange={(e) => setArriveBy((e.target as HTMLSelectElement).value === '1')}>
+          <option value="0">{i.t('depart')}</option>
+          <option value="1">{i.t('arrive')}</option>
+        </select>
+        <input type="datetime-local" value={time} onInput={(e) => setTime((e.target as HTMLInputElement).value)} />
+      </div>
+      <p class="rb-muted rb-small">{i.t('carHint')}</p>
+      <div class="rb-row">
+        <button type="submit" class="rb-btn rb-primary" disabled={busy}>
+          {busy ? i.t('searching') : i.t('carSearch')}
+        </button>
+        <button type="button" class="rb-btn" onClick={() => onDone(false)}>
+          {i.t('cancel')}
+        </button>
+      </div>
+      {error && <p class="rb-error rb-small">{i.t(error)}</p>}
+      {result && !j && <p class="rb-muted">{i.t('carNoRoute')}</p>}
+      {j && (
+        <ul class="rb-results">
+          <li class="rb-result rb-car-result">
+            <div class="rb-result-times">
+              <strong>
+                {i.time(j.legs[0].from.plannedDeparture!)} → {i.time(j.legs[0].to.plannedArrival!)}
+              </strong>
+              <span class="rb-muted rb-small">
+                {[i.t('carDrive', { d: dauer(carProgress(j).driveMin) }), j.legs[0].distanceM ? i.t('km', { n: Math.round(j.legs[0].distanceM / 1000) }) : '']
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            </div>
+            <CarLine leg={j.legs[0]} />
+            <button type="button" class="rb-btn rb-btn-small rb-primary" disabled={busy} onClick={take}>
+              {i.t('take')}
+            </button>
+          </li>
+        </ul>
+      )}
+      <Disclaimer />
+    </form>
+  );
+}
+
+/** Strecke als Linie (ohne Kartenhintergrund, Entscheidung 2026-12-16), gefahrener Teil farbig, Auto an der Position */
+function CarLine({ leg, fraction = 0, pos }: { leg: Leg; fraction?: number; pos?: [number, number] }) {
+  const pts = leg.shape?.length ? leg.shape : [[leg.from.stop.lat ?? 0, leg.from.stop.lon ?? 0] as [number, number], [leg.to.stop.lat ?? 0, leg.to.stop.lon ?? 0] as [number, number]];
+  const W = 320;
+  const H = 150;
+  const pad = 12;
+  const lat0 = (pts.reduce((s, p) => s + p[0], 0) / pts.length) * (Math.PI / 180);
+  const xy = (p: [number, number]): [number, number] => [p[1] * Math.cos(lat0), -p[0]];
+  const raw = pts.map(xy);
+  const xs = raw.map((p) => p[0]);
+  const ys = raw.map((p) => p[1]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const k = Math.min((W - 2 * pad) / (x1 - x0 || 1), (H - 2 * pad) / (y1 - y0 || 1));
+  const ox = (W - (x1 - x0) * k) / 2;
+  const oy = (H - (y1 - y0) * k) / 2;
+  const sc = (p: [number, number]) => [ox + (p[0] - x0) * k, oy + (p[1] - y0) * k] as [number, number];
+  const all = raw.map(sc);
+  // gefahrener Teil nach Länge in der Zeichnung (genügt für die Anzeige)
+  const seg = all.slice(1).map((p, n) => Math.hypot(p[0] - all[n][0], p[1] - all[n][1]));
+  const total = seg.reduce((a, b) => a + b, 0);
+  let rest = Math.min(1, Math.max(0, fraction)) * total;
+  const done: [number, number][] = [all[0]];
+  for (let n = 0; n < seg.length && rest > 0; n++) {
+    if (rest >= seg[n]) {
+      done.push(all[n + 1]);
+      rest -= seg[n];
+    } else {
+      const t = rest / seg[n];
+      done.push([all[n][0] + (all[n + 1][0] - all[n][0]) * t, all[n][1] + (all[n + 1][1] - all[n][1]) * t]);
+      rest = 0;
+    }
+  }
+  const str = (a: [number, number][]) => a.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+  const auto = pos ? sc(xy(pos)) : null;
+  const a = all[0];
+  const b = all[all.length - 1];
+  return (
+    <svg class="rb-carline" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${leg.from.stop.name} → ${leg.to.stop.name}`}>
+      <polyline points={str(all)} class="rb-carline-rest" />
+      {fraction > 0 && <polyline points={str(done)} class="rb-carline-done" />}
+      <circle cx={a[0]} cy={a[1]} r="5" class="rb-carline-start" />
+      <circle cx={b[0]} cy={b[1]} r="5" class="rb-carline-ziel" />
+      {auto && (
+        <g class="rb-carline-auto" transform={`translate(${auto[0].toFixed(1)} ${auto[1].toFixed(1)})`}>
+          <circle r="11" class="rb-carline-puls" />
+          <circle r="8" />
+          <g transform="translate(-6 -6) scale(0.5)">
+            <path d="M3 16v-3l2-5h14l2 5v3z M3 13h18" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round" />
+          </g>
+        </g>
+      )}
+    </svg>
+  );
+}
+
+/** Stand einer Autoreise: Zeiten, Strecke mit geschätzter Position, Knöpfe (nur wer bearbeiten darf) */
+function CarStatus({ trip, canEdit, onChanged }: { trip: AnyTrip; canEdit: boolean; onChanged: () => void }) {
+  const { api, i, cabrio } = useContext(Ctx);
+  const [busy, setBusy] = useState(false);
+  const j = trip.journey;
+  const leg = j.legs[0];
+  const p = carProgress(j, Date.now());
+  const roof = j.car?.roof ?? 'auto';
+  async function act(a: CarAction) {
+    if (!api.car) return;
+    setBusy(true);
+    try {
+      await api.car(trip.id, a);
+      onChanged();
+    } finally {
+      setBusy(false);
+    }
+  }
+  const restMin = (Date.parse(p.arriveAt) - Date.now()) / 60_000;
+  const zeile =
+    p.phase === 'before'
+      ? i.t('carBefore', { when: when(i, p.departAt) })
+      : p.phase === 'riding'
+        ? i.t('carRiding', { rest: dauer(restMin), time: i.time(p.arriveAt) })
+        : p.phase === 'paused'
+          ? i.t('carPaused', { time: i.time(p.pausedSince!), arr: i.time(p.arriveAt) })
+          : i.t('carArrived', { time: i.time(p.arriveAt) });
+  const km = (m: number) => Math.round(m / 1000);
+  return (
+    <div class="rb-car">
+      <p class="rb-car-line">
+        <strong>{zeile}</strong>
+      </p>
+      <p class="rb-muted rb-small">
+        {[p.totalM ? i.t('carDone', { done: km(p.doneM), total: km(p.totalM) }) : '', p.pauseMin > 0 ? i.t('carPauseSum', { n: p.pauseMin }) : '', p.phase !== 'arrived' ? i.t('carEstimated') : '']
+          .filter(Boolean)
+          .join(' · ')}
+      </p>
+      <CarLine leg={leg} fraction={p.fraction} pos={p.phase === 'arrived' ? undefined : p.pos} />
+      {canEdit && api.car && (
+        <div class="rb-row rb-wrap">
+          {p.phase === 'before' && (
+            <button type="button" class="rb-btn rb-btn-small rb-primary" disabled={busy} onClick={() => act('start')}>
+              {i.t('carStart')}
+            </button>
+          )}
+          {p.phase === 'riding' && (
+            <button type="button" class="rb-btn rb-btn-small" disabled={busy} onClick={() => act('pause')}>
+              ☕ {i.t('carPause')}
+            </button>
+          )}
+          {p.phase === 'paused' && (
+            <button type="button" class="rb-btn rb-btn-small rb-primary" disabled={busy} onClick={() => act('resume')}>
+              {i.t('carResume')}
+            </button>
+          )}
+          <span class="rb-spacer" />
+          {cabrio && p.phase !== 'arrived' && (
+            <div class="rb-modes rb-modes-klein" role="radiogroup" aria-label={i.t('carRoof')}>
+              <span class="rb-muted rb-small">{i.t('carRoof')}</span>
+              {(['auto', 'open', 'closed'] as const).map((r) => (
+                <button type="button" role="radio" aria-checked={roof === r} disabled={busy} onClick={() => act(r === 'auto' ? 'roof-auto' : r === 'open' ? 'roof-open' : 'roof-closed')} key={r}>
+                  {i.t(r === 'auto' ? 'roofAuto' : r === 'open' ? 'roofOpen' : 'roofClosed')}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

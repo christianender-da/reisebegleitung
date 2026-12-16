@@ -2,6 +2,7 @@
  * Umwandlung der MOTIS-2-Antworten (z. B. Transitous, API v6) in das eigene Datenmodell.
  * Feldnamen laut MOTIS-OpenAPI (Place, Leg, Itinerary, Match).
  */
+import { decodePolyline, simplifyShape } from './car.ts';
 import type { Journey, Leg, Mode, StopHit, Stopover } from './types.ts';
 
 export interface MotisPlace {
@@ -39,6 +40,8 @@ export interface MotisLeg {
   displayName?: string;
   agencyName?: string;
   intermediateStops?: MotisPlace[];
+  distance?: number;
+  legGeometry?: { points: string; precision?: number; length?: number };
 }
 
 export interface MotisItinerary {
@@ -53,6 +56,11 @@ export interface MotisMatch {
   id: string;
   name: string;
   type?: string;
+  lat?: number;
+  lon?: number;
+  street?: string;
+  houseNumber?: string;
+  zip?: string;
   modes?: string[];
   areas?: { name: string; adminLevel?: number; default?: boolean }[];
 }
@@ -159,5 +167,42 @@ export function motisStopHit(m: MotisMatch): StopHit {
   const place = areas.find((a) => a.default)?.name ?? areas.filter((a) => (a.adminLevel ?? 0) <= 8).at(-1)?.name;
   const hit: StopHit = { id: m.id, name: m.name, modes: [...new Set((m.modes ?? []).map(motisMode))] };
   if (place && !m.name.includes(place)) hit.place = place;
+  return hit;
+}
+
+/** Autoroute aus plan(directModes=CAR).direct[0] → Reise mit einem Abschnitt „car“ (ab 0.19.0) */
+export function motisCarJourney(it: MotisItinerary, from: { name: string; lat: number; lon: number }, to: { name: string; lat: number; lon: number }): Journey | null {
+  const l = it.legs.find((x) => x.mode === 'CAR');
+  if (!l) return null;
+  const dep = l.scheduledStartTime ?? l.startTime ?? it.startTime;
+  const arr = l.scheduledEndTime ?? l.endTime ?? it.endTime;
+  if (!dep || !arr) return null;
+  const shape = l.legGeometry?.points ? simplifyShape(decodePolyline(l.legGeometry.points, l.legGeometry.precision ?? 6)) : undefined;
+  const leg: Leg = {
+    kind: 'ride',
+    mode: 'car',
+    from: { stop: { id: `${from.lat},${from.lon}`, name: from.name, lat: from.lat, lon: from.lon }, plannedDeparture: dep },
+    to: { stop: { id: `${to.lat},${to.lon}`, name: to.name, lat: to.lat, lon: to.lon }, plannedArrival: arr },
+    stopovers: [],
+    cancelled: false,
+    realtime: false,
+  };
+  if (shape) leg.shape = shape;
+  if (l.distance) leg.distanceM = Math.round(l.distance);
+  return { legs: [leg], car: { pauses: [] } };
+}
+
+/** Treffer der Ortssuche (Adresse, Ort, Halt) mit Koordinaten; id = „lat,lon“ */
+export function motisPlaceHit(m: MotisMatch): StopHit | null {
+  if (typeof m.lat !== 'number' || typeof m.lon !== 'number') return null;
+  const areas = m.areas ?? [];
+  const city = areas.find((a) => a.default)?.name ?? areas.filter((a) => (a.adminLevel ?? 0) <= 8).at(-1)?.name;
+  const kind: StopHit['kind'] = m.type === 'ADDRESS' ? 'address' : m.type === 'STOP' ? 'stop' : 'place';
+  const name = kind === 'address' && m.street ? `${m.street}${m.houseNumber ? ' ' + m.houseNumber : ''}` : m.name;
+  // Region zur Unterscheidung (z. B. „Saalekreis, Sachsen-Anhalt“), bei Adressen der Ort
+  const region = areas.filter((a) => (a.adminLevel ?? 0) >= 4 && (a.adminLevel ?? 0) <= 6).map((a) => a.name).reverse();
+  const place = kind === 'place' ? region.slice(0, 2).join(', ') : city;
+  const hit: StopHit = { id: `${m.lat.toFixed(6)},${m.lon.toFixed(6)}`, name, modes: [], kind, lat: m.lat, lon: m.lon };
+  if (place && !name.includes(place)) hit.place = place;
   return hit;
 }

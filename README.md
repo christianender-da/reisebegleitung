@@ -171,6 +171,16 @@ Die eigenständige App zeigt die Szene im Reise-Bereich und auf Teilen-Links; ei
 neben die App legen: `/eigene-figur/bilder.json` = `{ "<name>": "<url>" }`. Ohne diese Datei erscheint die neutrale Figur.
 Bilder (WebP, ~5 MB) mit Codex erzeugt, Originale und Prompts in einem privaten Repo des Autors.
 
+**Autoreisen** (ab 0.19.0): Beim Anlegen schaltet „Bahn | Auto“ um. Auto: Start und Ziel als Adresse oder Ort
+(`GET /places?q=`, Transitous-Geocoder), eine Route mit Fahrzeit und Länge (`GET /plan-car?from=lat,lon&to=lat,lon&…`, Transitous
+`directModes=CAR`, ohne ÖPNV-Suche, ohne Verkehrslage); gespeichert als Reise mit einem Abschnitt `mode: 'car'` (Linie in
+`shape`, Länge in `distanceM`, Zustand in `journey.car`). Kein Live-Abgleich: Position und Ankunft rechnet `carProgress()` aus
+Abfahrt, Fahrzeit und Pausen. Knöpfe (`POST /trips/<id>/car`, `{ action }`): `start` (Losgefahren), `pause`/`resume`,
+`roof-open`/`roof-closed`/`roof-auto` (Schalter „Dach“ nur mit `<JourneyView cabrio />`). Die Strecke erscheint als Linie ohne
+Kartenhintergrund mit der geschätzten Position. Reiseszene: schläft (bis 12 h vorher), beladen (letzte 10 min), Fahrt (Band
+Autobahn), Stau, Pause, entladen (15 min nach Ankunft); Alex im neutralen Auto, eigene Figur über `bilder`
+(`auto-<zustand>-eigene-<saison>`, Fahrt/Stau `auto-fahrt-eigene-offen|zu`), Dach ohne Angabe nach `dachOffen` bzw. Saison.
+
 Eigene Darstellung der App (z. B. eine Illustration neben der Reise): `<JourneyView onData={(d) => …} />` liefert nach jedem
 Laden `{ trips, viewing }` (Typ `JourneyData`) – ohne zusätzliche Abrufe. Ebenso `<ViewingView onData={…} />` (ab 0.17.0, `trips` leer)
 und `<SharedView onData={(d) => …} />` (Typ `SharedData`: die Antwort des Teilen-Links samt eventueller Zusatzfelder der App). Geteilte Reisen (`ViewingTrip`) tragen `scope`, den

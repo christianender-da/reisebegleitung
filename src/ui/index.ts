@@ -13,7 +13,7 @@ export {
   type StationPanelProps,
   type VehiclePanelProps,
 } from './JourneyView.tsx';
-export { createJourneyApi, JourneyApiError, stationQuery, type ApiOptions, type JourneyApi, type PlanParams } from './api.ts';
+export { createJourneyApi, JourneyApiError, stationQuery, type ApiOptions, type CarPlanParams, type JourneyApi, type PlanParams } from './api.ts';
 export { i18n, type I18n, type Lang } from './i18n.ts';
 export {
   MitSzene,
@@ -28,4 +28,6 @@ export {
   type Szene,
   type Saison,
   type Figurart,
+  type AutoZustand,
+  type Dach,
 } from './szene/szene.tsx';

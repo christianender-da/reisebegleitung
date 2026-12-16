@@ -1583,6 +1583,138 @@
   min-width: 0;
 }
 
+/* ---------- Autoreisen (ab 0.19.0): Umschalter Bahn | Auto, Strecke als Linie ---------- */
+.rb-modes {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  margin: 0 0 12px;
+  border: 1px solid var(--rb-line);
+  border-radius: 10px;
+  background: var(--rb-bg);
+}
+
+.rb-modes button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--rb-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.rb-modes button svg {
+  width: 20px;
+  height: 20px;
+}
+
+.rb-modes button[aria-checked='true'] {
+  background: var(--rb-card);
+  color: var(--rb-text);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+.rb-modes-klein {
+  flex: none;
+  align-items: center;
+  margin: 0;
+}
+
+.rb-modes-klein > span {
+  padding: 0 6px;
+}
+
+.rb-modes-klein button {
+  flex: none;
+  min-height: 32px;
+  font-size: 0.85rem;
+}
+
+.rb-car-result {
+  display: block;
+}
+
+.rb-car-line {
+  margin: 4px 0 2px;
+}
+
+.rb-carline {
+  display: block;
+  width: 100%;
+  max-height: 190px;
+  margin: 6px 0 8px;
+  border-radius: 10px;
+  background: var(--rb-bg);
+}
+
+.rb-carline polyline {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.rb-carline-rest {
+  stroke: var(--rb-muted);
+  stroke-opacity: 0.45;
+  stroke-width: 4;
+}
+
+.rb-carline-done {
+  stroke: var(--rb-accent);
+  stroke-width: 5;
+}
+
+.rb-carline-start {
+  fill: var(--rb-on);
+  stroke: #fff;
+  stroke-width: 2;
+}
+
+.rb-carline-ziel {
+  fill: var(--rb-danger);
+  stroke: #fff;
+  stroke-width: 2;
+}
+
+.rb-carline-auto > circle:not(.rb-carline-puls) {
+  fill: var(--rb-accent);
+  stroke: #fff;
+  stroke-width: 2;
+}
+
+.rb-carline-puls {
+  fill: var(--rb-accent);
+  opacity: 0.25;
+  animation: rb-puls 2s ease-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes rb-puls {
+  from {
+    transform: scale(0.8);
+    opacity: 0.45;
+  }
+  to {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rb-carline-puls {
+    animation: none;
+  }
+}
+
 /* ---------- Reiseszene (ab 0.18.0): MitSzene/TravelScene in szene/szene.tsx  – nur breite Widgets im Querformat (szene/szene.tsx) ---------- */
 .rs-split {
   display: grid;
@@ -1673,6 +1805,25 @@
   }
   to {
     transform: rotateY(62deg) translateX(0);
+  }
+}
+
+/* Auto (ab 0.19.0): Band flach hinter Scheiben und offenem Dach, läuft gleichmäßig (Blick vom Armaturenbrett nach hinten) */
+.rs-draussen-flach {
+  perspective: none;
+}
+
+.rs-band-flach {
+  transform: none;
+  animation-name: rs-band-flach;
+}
+
+@keyframes rs-band-flach {
+  from {
+    transform: translateX(-50%);
+  }
+  to {
+    transform: translateX(0);
   }
 }
 

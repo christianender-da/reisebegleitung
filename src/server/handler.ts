@@ -141,6 +141,9 @@ export async function handleJourneyRequest(service: JourneyService, request: Req
     if (parts[0] === 'trips' && parts.length === 1 && method === 'POST') {
       return json({ id: await service.createTrip(ctx.scope, ctx.owner, body) }, 201);
     }
+    if (parts[0] === 'trips' && parts.length === 3 && parts[2] === 'car' && method === 'POST') {
+      return json({ trip: await service.carAction(ctx.scope, decodeURIComponent(parts[1]), body.action) });
+    }
     if (parts[0] === 'trips' && parts.length === 3 && parts[2] === 'boarding' && method === 'POST') {
       return json({ trip: await service.board(ctx.scope, decodeURIComponent(parts[1]), body.leg, body.action) });
     }
@@ -216,6 +219,16 @@ export async function handleJourneyRequest(service: JourneyService, request: Req
       } catch (e) {
         return json({ hits: [], error: errorCode(e) });
       }
+    }
+    if (parts[0] === 'places' && parts.length === 1 && method === 'GET') {
+      try {
+        return json({ hits: await service.searchPlaces(q('q')) });
+      } catch (e) {
+        return json({ hits: [], error: errorCode(e) });
+      }
+    }
+    if (parts[0] === 'plan-car' && parts.length === 1 && method === 'GET') {
+      return json(await service.planCar({ from: q('from'), to: q('to'), fromName: q('fromName') || undefined, toName: q('toName') || undefined, time: q('time') || undefined, arriveBy: q('arriveBy') === '1' }));
     }
     if (parts[0] === 'plan' && parts.length === 1 && method === 'GET') {
       const ticket = parseTicket(q('ticket'));
