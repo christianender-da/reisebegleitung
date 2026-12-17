@@ -1,5 +1,5 @@
 /** TripStore auf Cloudflare D1 (Schema: migrations/0001_journey.sql) */
-import { emptyBoarding, type Boarding, type Journey, type Ticket } from '../core/index.ts';
+import { emptyBoarding, type Boarding, type Journey, type Ticket, type ViewerMarks } from '../core/index.ts';
 import type { GrantRecord, PushRecord, ShareRecord, StoredAlternatives, TripRecord, TripStore } from './store.ts';
 
 interface ShareRow {
@@ -52,6 +52,8 @@ interface Row {
   created_at: string;
   boarding: string | null;
   alternatives: string | null;
+  /** ab Migration 0006 */
+  viewer_events?: string | null;
 }
 
 function parseJson<T>(s: string | null): T | null {
@@ -87,6 +89,7 @@ function toRecord(r: Row): TripRecord {
     createdAt: r.created_at,
     boarding: parseBoarding(r.boarding),
     alternatives: parseJson<StoredAlternatives>(r.alternatives),
+    viewerEvents: parseJson<ViewerMarks>(r.viewer_events ?? null),
   };
 }
 
@@ -191,6 +194,9 @@ export function d1Store(db: D1Like): TripStore {
         .bind(scope)
         .all<{ endpoint: string; scope: string; p256dh: string; auth: string; lang: string }>();
       return rows.results.map((r): PushRecord => ({ endpoint: r.endpoint, scope: r.scope, lang: r.lang, keys: { p256dh: r.p256dh, auth: r.auth } }));
+    },
+    async setViewerEvents(id, marks) {
+      await db.prepare('UPDATE journey_trips SET viewer_events = ? WHERE id = ?').bind(JSON.stringify(marks), id).run();
     },
     async updateLive(id, journey, arriveAt, refreshedAt) {
       await db.prepare('UPDATE journey_trips SET journey = ?, arrive_at = ?, refreshed_at = ? WHERE id = ?').bind(JSON.stringify(journey), arriveAt, refreshedAt, id).run();

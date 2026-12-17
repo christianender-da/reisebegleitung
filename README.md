@@ -185,6 +185,14 @@ Kachelserver in `img-src` erlauben, Standard `https://tile.openstreetmap.org`) m
 Autobahn), Stau, Pause, entladen (15 min nach Ankunft); Alex im neutralen Auto, eigene Figur über `bilder`
 (`auto-<zustand>-eigene-<saison>`, Fahrt/Stau `auto-fahrt-eigene-offen|zu`), Dach ohne Angabe nach `dachOffen` bzw. Saison.
 
+**Ereignisse für Betrachter** (ab 0.22.0): `createJourneyService({ …, onTripEvent(e) { … } })` meldet je Freigabe an eine Person
+`shared` (beim Teilen), `departed` (Check-in bzw. Abfahrt des ersten Verkehrsmittels; Auto: „Losgefahren“ bzw. Plan), `delayed`
+(Ankunft ≥ 15 min später als gebucht, danach in 15-min-Schritten) und `arrived` (Ankunft des letzten Verkehrsmittels; Auto geschätzt,
+`status.estimated`). Geprüft wird im Hintergrund-Lauf `refreshActive()` – nur Reisen, die mit Personen geteilt sind (Spalte
+`viewer_events`, Migration 0006), jedes Ereignis genau einmal; was beim Teilen schon vorbei ist, steht in der `shared`-Nachricht.
+`tripEventMessage(e, 'de' | 'en')` liefert Titel und Text; ob und wie benachrichtigt wird, entscheidet die App (die eigenständige App
+nutzt es nicht). Testfahrten lösen die Ereignisse im Zeitraffer aus (ohne Abfragen).
+
 **Neue Version** (ab 0.21.1): Die App schickt `X-App-Version` in jeder API-Antwort; `createJourneyApi(base, { onVersion: bleibAktuell(VERSION) })`
 lädt offene Seiten bei abweichender Version neu, sobald sie sichtbar sind und niemand etwas eingibt (keine zusätzlichen Anfragen).
 

@@ -14,7 +14,7 @@ import { positionText } from '../src/ui/vehicleText.ts';
 import { renderSharedLite } from '../src/server/lite.ts';
 import { emptyBoarding } from '../src/core/boarding.ts';
 import type { Journey } from '../src/core/types.ts';
-import { pushMessage } from '../src/server/service.ts';
+import { pushMessage, tripEventMessage } from '../src/server/service.ts';
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
 const plan = fixture('plan-darmstadt-berlin.json');
@@ -46,6 +46,9 @@ function memoryStore(): TripStore & { rows: TripRecord[]; pushes: Map<string, Pu
     },
     async setAlternatives(id, alternatives) {
       rows.find((r) => r.id === id)!.alternatives = alternatives;
+    },
+    async setViewerEvents(id, marks) {
+      rows.find((r) => r.id === id)!.viewerEvents = marks;
     },
     async addShare(x) {
       shares.push({ ...x });
@@ -218,18 +221,18 @@ test('Hintergrund: nur fällige Reisen auffrischen', async () => {
   };
   // läuft gerade, zuletzt vor 2 min aufgefrischt → fällig
   put(-3600_000, 120_000);
-  assert.deepEqual(await service.refreshActive(), { checked: 1, refreshed: 1 });
+  assert.deepEqual(await service.refreshActive(), { checked: 1, refreshed: 1, events: 0 });
   assert.ok(calls.includes('trip'));
   // gerade aufgefrischt → nicht fällig
-  assert.deepEqual(await service.refreshActive(), { checked: 1, refreshed: 0 });
+  assert.deepEqual(await service.refreshActive(), { checked: 1, refreshed: 0, events: 0 });
   // 2 h vor Abfahrt: nur alle 5 min
   put(2 * 3600_000, 120_000);
-  assert.deepEqual(await service.refreshActive(), { checked: 1, refreshed: 0 });
+  assert.deepEqual(await service.refreshActive(), { checked: 1, refreshed: 0, events: 0 });
   put(2 * 3600_000, 6 * 60_000);
-  assert.deepEqual(await service.refreshActive(), { checked: 1, refreshed: 1 });
+  assert.deepEqual(await service.refreshActive(), { checked: 1, refreshed: 1, events: 0 });
   // Ankunft vor über 30 min → nicht mehr aktiv
   put(-12 * 3600_000, 6 * 60_000);
-  assert.deepEqual(await service.refreshActive(), { checked: 0, refreshed: 0 });
+  assert.deepEqual(await service.refreshActive(), { checked: 0, refreshed: 0, events: 0 });
 });
 
 test('App-Migrationen entsprechen dem Paket-Schema (Check-in)', () => {
@@ -268,7 +271,7 @@ test('Anschluss platzt: Alternativen, eine Benachrichtigung, Übernehmen', async
   store.rows.push({ id: 'trip1', scope: 'w1', owner: 'me', ticket: 'spar', dticket: false, plannedJourney: j, journey: j, departAt: j.legs[0].from.plannedDeparture!, arriveAt: j.legs[2].to.plannedArrival!, refreshedAt: '2026-01-01T00:00:00Z', createdAt: t, boarding: emptyBoarding(), alternatives: null });
   await store.addPush({ endpoint: 'https://fcm.googleapis.com/fcm/send/x', scope: 'w1', lang: 'de', keys: { p256dh: 'x', auth: 'y' } });
 
-  assert.deepEqual(await service.refreshActive(), { checked: 1, refreshed: 1 });
+  assert.deepEqual(await service.refreshActive(), { checked: 1, refreshed: 1, events: 0 });
   const alt = store.rows[0].alternatives!;
   assert.equal(alt.reason, 'connection');
   assert.equal(alt.keepLegs, 1);
@@ -884,4 +887,68 @@ test('Fahrzeug zu einer Linie ohne Reise (Abfahrtstafel): typisch, Gattung ohne 
   assert.equal((await service.vehicleImageForLine({ line: '', mode: 'regional' } as never)).status, 404);
   // Nerd-Modus aus
   await assert.rejects(nerdSetup(false).service.vehicleForLine({ line: 'S6', mode: 'suburban' }), /not-found/);
+});
+
+test('Betrachter-Ereignisse: geteilt, losgefahren, verspätet, angekommen – je Empfänger genau einmal, über den Hintergrund-Lauf', async (t) => {
+  const store = memoryStore();
+  const events: { kind: string; viewer: string; title: string }[] = [];
+  const service = createJourneyService({
+    store,
+    userAgent: 'test/1',
+    client: { ...fakeClient, trip: async () => null },
+    cache: null,
+    onTripEvent: (e) => {
+      events.push({ kind: e.kind, viewer: e.viewer, title: tripEventMessage(e, 'de').title });
+    },
+  });
+  // S-Bahn ab 2026-11-14 22:35 → 400 Tage später; Uhr 30 min vor Abfahrt
+  const j = shift(motisJourney(plan.itineraries[1]), 86400_000 * 400);
+  const dep = Date.parse(j.legs[0].from.plannedDeparture!);
+  const arr = Date.parse(j.legs[2].to.plannedArrival!);
+  t.mock.timers.enable({ apis: ['Date'], now: dep - 30 * 60_000 });
+  // nie fällig fürs Auffrischen (keine Abfragen im Test)
+  store.rows.push({ id: 'trip1', scope: 'w1', owner: 'christian', ticket: 'spar', dticket: true, plannedJourney: j, journey: structuredClone(j), departAt: j.legs[0].from.plannedDeparture!, arriveAt: j.legs[2].to.plannedArrival!, refreshedAt: '2999-01-01T00:00:00Z', createdAt: new Date().toISOString(), boarding: emptyBoarding(), alternatives: null });
+  const tick = async (now: number) => {
+    t.mock.timers.setTime(now);
+    events.length = 0;
+    await service.refreshActive();
+    return events.map((e) => `${e.kind}:${e.viewer}`);
+  };
+
+  // nie geteilt → keine Prüfung
+  assert.deepEqual(await tick(dep + 60_000), []);
+  assert.equal(store.rows[0].viewerEvents, undefined);
+  t.mock.timers.setTime(dep - 30 * 60_000);
+
+  await service.createGrant('w1', 'trip1', { id: 'sascha', name: 'Sascha' }, 'Christian');
+  assert.deepEqual(events, [{ kind: 'shared', viewer: 'sascha', title: 'Christian hat eine Reise mit dir geteilt' }]);
+  assert.deepEqual(await tick(dep - 60_000), []);
+  assert.deepEqual(await tick(dep + 60_000), ['departed:sascha']);
+  assert.equal(events[0].title, '🚆 Christian ist losgefahren');
+  assert.deepEqual(await tick(dep + 2 * 60_000), []);
+
+  // später geteilt: Nachricht „unterwegs“, kein eigenes „losgefahren“ mehr
+  events.length = 0;
+  await service.createGrant('w1', 'trip1', { id: 'mama', name: 'Mama' }, 'Christian');
+  assert.deepEqual(events.map((e) => `${e.kind}:${e.viewer}`), ['shared:mama']);
+  assert.deepEqual(await tick(dep + 3 * 60_000), []);
+
+  // ICE 20 min später → „verspätet“ an beide
+  const late = structuredClone(store.rows[0].journey);
+  late.legs[2].to.arrival = new Date(arr + 20 * 60_000).toISOString();
+  store.rows[0].journey = late;
+  store.rows[0].arriveAt = late.legs[2].to.arrival;
+  assert.deepEqual(await tick(dep + 60 * 60_000), ['delayed:sascha', 'delayed:mama']);
+  assert.deepEqual(await tick(dep + 61 * 60_000), []);
+
+  // angekommen (mit Verspätung) → an beide, danach nichts mehr
+  assert.deepEqual(await tick(arr + 21 * 60_000), ['arrived:sascha', 'arrived:mama']);
+  assert.equal(events[0].title, '🏁 Christian ist angekommen');
+  assert.deepEqual(await tick(arr + 22 * 60_000), []);
+});
+
+test('App-Migrationen entsprechen dem Paket-Schema (Betrachter-Ereignisse)', () => {
+  const a = readFileSync(new URL('../migrations/0006_viewer_events.sql', import.meta.url), 'utf8');
+  const b = readFileSync(new URL('../app/migrations/0007_viewer_events.sql', import.meta.url), 'utf8');
+  assert.equal(b, a);
 });
