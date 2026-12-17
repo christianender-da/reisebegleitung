@@ -368,6 +368,8 @@ export function TravelScene({ data, scope, demo, lang = 'de', figurFuer, saison:
   const t = i.t;
   const fmtTime = i.time;
   const bild = (name: string) => holeBild(name, bilder);
+  // Landschaft hinter den Fenstern: im Winter das Winterband (ab 0.20.0), fehlt es → Sommerband
+  const band = (name: string) => (saisonVorgabe ?? saisonNachMonat()) === 'winter' ? (bild(`band-${name}-winter`) ?? bild(`band-${name}`)) : bild(`band-${name}`);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 30_000);
@@ -405,8 +407,8 @@ export function TravelScene({ data, scope, demo, lang = 'de', figurFuer, saison:
         {innen && (
           <div class="rs-draussen rs-draussen-flach">
             <div class="rs-band rs-band-flach" style={{ top: `${AUTO_BAND[0]}%`, height: `${AUTO_BAND[1]}%`, animationDuration: '45s' }}>
-              <img src={bild(`band-${z === 'stau' ? 'stau' : 'autobahn'}`)} alt="" />
-              <img src={bild(`band-${z === 'stau' ? 'stau' : 'autobahn'}`)} alt="" />
+              <img src={band(z === 'stau' ? 'stau' : 'autobahn')} alt="" />
+              <img src={band(z === 'stau' ? 'stau' : 'autobahn')} alt="" />
             </div>
           </div>
         )}
@@ -468,8 +470,8 @@ export function TravelScene({ data, scope, demo, lang = 'de', figurFuer, saison:
       {/* draußen: Fläche in der Ebene des Seitenfensters (perspektivisch in die Tiefe), Landschaft kommt aus der Tiefe auf uns zu */}
       <div class="rs-draussen" style={{ perspectiveOrigin: `50% ${c.band[0] + c.band[1] / 2}%` }}>
         <div class="rs-band" style={{ top: `${c.band[0]}%`, height: `${c.band[1]}%`, animationDuration: `${c.tempo}s` }}>
-          <img src={bild(`band-${c.draussen}`)} alt="" />
-          <img src={bild(`band-${c.draussen}`)} alt="" />
+          <img src={band(c.draussen)} alt="" />
+          <img src={band(c.draussen)} alt="" />
         </div>
       </div>
       {szene.fz === 'tram' && szene.faehrt && <div class="rs-blitz" />}

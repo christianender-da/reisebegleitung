@@ -78,6 +78,8 @@ const Ctx = createContext<{
   vehicle?: VehicleSource;
   /** Autoreisen: Schalter „Dach auf/zu“ anbieten (die App weiß, ob das Auto ein Cabrio ist) */
   cabrio?: boolean;
+  /** Autoreisen: Kachel-URL der Karte ({z}/{x}/{y}); null = nur Linie */
+  tiles?: string | null;
 }>(null as never);
 /** Reise in der Oberfläche: eigene (mit Ticket) oder geteilte (ohne Ticketangaben) */
 type AnyTrip = Omit<TripView, 'ticket' | 'dticket'> & { ticket?: Ticket; dticket?: boolean };
@@ -349,6 +351,8 @@ export interface JourneyViewProps {
   onData?: (d: JourneyData) => void;
   /** Autoreisen: Schalter „Dach auf/zu“ anbieten (ab 0.19.0) */
   cabrio?: boolean;
+  /** Autoreisen: Kartenkacheln (ab 0.20.0), Standard OpenStreetMap; null = nur Linie. Die App muss den Server in img-src erlauben. */
+  tiles?: string | null;
 }
 
 /** Was `onData` bekommt: eigene Reisen dieses Bereichs und Reisen, die andere mit der Person teilen */
@@ -358,7 +362,7 @@ export interface JourneyData {
 }
 
 /** Hauptansicht: alle Reisen mit Live-Stand + (für Berechtigte) „Reise anlegen“ */
-export function JourneyView({ api, canEdit, lang = 'de', refreshMs = 60_000, shareUrl = defaultShareUrl, extraSources, onData, cabrio = false }: JourneyViewProps) {
+export function JourneyView({ api, canEdit, lang = 'de', refreshMs = 60_000, shareUrl = defaultShareUrl, extraSources, onData, cabrio = false, tiles = OSM_TILES }: JourneyViewProps) {
   const i = useMemo(() => i18n(lang), [lang]);
   const [data, setData] = useState<{ trips: TripView[]; viewing?: ViewingTrip[]; dticket?: boolean; avatar?: string | null } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -392,8 +396,8 @@ export function JourneyView({ api, canEdit, lang = 'de', refreshMs = 60_000, sha
     [api],
   );
   const ctx = useMemo(
-    () => ({ api, i, shareUrl, avatar: avatarVersion ? api.avatarUrl(avatarVersion) : undefined, nerd: nerd && !!vehicle, vehicle, station, cabrio }),
-    [api, i, shareUrl, avatarVersion, nerd, vehicle, station, cabrio],
+    () => ({ api, i, shareUrl, avatar: avatarVersion ? api.avatarUrl(avatarVersion) : undefined, nerd: nerd && !!vehicle, vehicle, station, cabrio, tiles }),
+    [api, i, shareUrl, avatarVersion, nerd, vehicle, station, cabrio, tiles],
   );
   useTick(30_000);
   const onDataRef = useRef(onData);
@@ -2497,23 +2501,58 @@ function CarForm({ onDone, switcher }: { onDone: (saved: boolean) => void; switc
   );
 }
 
-/** Strecke als Linie (ohne Kartenhintergrund, Entscheidung 2026-12-16), gefahrener Teil farbig, Auto an der Position */
+/** Standard-Kacheln für die Autokarte (OpenStreetMap, Nutzungsregeln: Namensnennung, Referrer); null = nur Linie */
+export const OSM_TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+
+/** Breite eines Elements (für die Karte), ohne Messung 320 */
+function useBreite(ref: { current: HTMLElement | null }) {
+  const [w, setW] = useState(320);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const mess = () => setW(Math.max(200, Math.round(el.clientWidth)));
+    mess();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(mess);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return w;
+}
+
+/** Web-Mercator: Pixel bei Zoom z (256er-Kacheln) */
+const merc = (p: [number, number], z: number): [number, number] => {
+  const n = 256 * 2 ** z;
+  const lat = (Math.max(-85, Math.min(85, p[0])) * Math.PI) / 180;
+  return [((p[1] + 180) / 360) * n, ((1 - Math.log(Math.tan(lat) + 1 / Math.cos(lat)) / Math.PI) / 2) * n];
+};
+
+/**
+ * Strecke auf einer Karte (ab 0.20.0; vorher nur Linie): OpenStreetMap-Kacheln als statisches Bild (kein Verschieben/Zoomen,
+ * keine Zusatzbibliothek), darüber die Strecke, gefahrener Teil farbig, Auto an der geschätzten Position.
+ * Kacheln kommen direkt vom Kachelserver (die App muss ihn in img-src erlauben); tiles = null → nur Linie.
+ */
 function CarLine({ leg, fraction = 0, pos }: { leg: Leg; fraction?: number; pos?: [number, number] }) {
+  const { tiles = OSM_TILES } = useContext(Ctx);
+  const ref = useRef<HTMLDivElement>(null);
+  const W = useBreite(ref);
+  const H = 190;
+  const pad = 18;
   const pts = leg.shape?.length ? leg.shape : [[leg.from.stop.lat ?? 0, leg.from.stop.lon ?? 0] as [number, number], [leg.to.stop.lat ?? 0, leg.to.stop.lon ?? 0] as [number, number]];
-  const W = 320;
-  const H = 150;
-  const pad = 12;
-  const lat0 = (pts.reduce((s, p) => s + p[0], 0) / pts.length) * (Math.PI / 180);
-  const xy = (p: [number, number]): [number, number] => [p[1] * Math.cos(lat0), -p[0]];
-  const raw = pts.map(xy);
-  const xs = raw.map((p) => p[0]);
-  const ys = raw.map((p) => p[1]);
-  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const k = Math.min((W - 2 * pad) / (x1 - x0 || 1), (H - 2 * pad) / (y1 - y0 || 1));
-  const ox = (W - (x1 - x0) * k) / 2;
-  const oy = (H - (y1 - y0) * k) / 2;
-  const sc = (p: [number, number]) => [ox + (p[0] - x0) * k, oy + (p[1] - y0) * k] as [number, number];
-  const all = raw.map(sc);
+  // größter Zoom, bei dem die ganze Strecke ins Feld passt
+  let z = 14;
+  for (; z > 2; z--) {
+    const m = pts.map((p) => merc(p, z));
+    const xs = m.map((q) => q[0]);
+    const ys = m.map((q) => q[1]);
+    if (Math.max(...xs) - Math.min(...xs) <= W - 2 * pad && Math.max(...ys) - Math.min(...ys) <= H - 2 * pad) break;
+  }
+  const m = pts.map((p) => merc(p, z));
+  const xs = m.map((q) => q[0]);
+  const ys = m.map((q) => q[1]);
+  const left = (Math.min(...xs) + Math.max(...xs)) / 2 - W / 2;
+  const top = (Math.min(...ys) + Math.max(...ys)) / 2 - H / 2;
+  const all = m.map((q) => [q[0] - left, q[1] - top] as [number, number]);
   // gefahrener Teil nach Länge in der Zeichnung (genügt für die Anzeige)
   const seg = all.slice(1).map((p, n) => Math.hypot(p[0] - all[n][0], p[1] - all[n][1]));
   const total = seg.reduce((a, b) => a + b, 0);
@@ -2530,25 +2569,43 @@ function CarLine({ leg, fraction = 0, pos }: { leg: Leg; fraction?: number; pos?
     }
   }
   const str = (a: [number, number][]) => a.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
-  const auto = pos ? sc(xy(pos)) : null;
+  const auto = pos ? ((q) => [q[0] - left, q[1] - top] as [number, number])(merc(pos, z)) : null;
   const a = all[0];
   const b = all[all.length - 1];
+  const kacheln: { x: number; y: number; src: string }[] = [];
+  if (tiles) {
+    const max = 2 ** z;
+    for (let tx = Math.floor(left / 256); tx <= Math.floor((left + W) / 256); tx++)
+      for (let ty = Math.floor(top / 256); ty <= Math.floor((top + H) / 256); ty++)
+        if (ty >= 0 && ty < max)
+          kacheln.push({ x: tx * 256 - left, y: ty * 256 - top, src: tiles.replace('{z}', String(z)).replace('{x}', String(((tx % max) + max) % max)).replace('{y}', String(ty)) });
+  }
   return (
-    <svg class="rb-carline" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${leg.from.stop.name} → ${leg.to.stop.name}`}>
-      <polyline points={str(all)} class="rb-carline-rest" />
-      {fraction > 0 && <polyline points={str(done)} class="rb-carline-done" />}
-      <circle cx={a[0]} cy={a[1]} r="5" class="rb-carline-start" />
-      <circle cx={b[0]} cy={b[1]} r="5" class="rb-carline-ziel" />
-      {auto && (
-        <g class="rb-carline-auto" transform={`translate(${auto[0].toFixed(1)} ${auto[1].toFixed(1)})`}>
-          <circle r="11" class="rb-carline-puls" />
-          <circle r="8" />
-          <g transform="translate(-6 -6) scale(0.5)">
-            <path d="M3 16v-3l2-5h14l2 5v3z M3 13h18" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round" />
+    <div class={`rb-carmap${tiles ? '' : ' rb-carmap-ohne'}`} ref={ref} style={{ height: `${H}px` }}>
+      {kacheln.map((k) => (
+        <img src={k.src} alt="" loading="lazy" referrerpolicy="origin" style={{ left: `${k.x.toFixed(0)}px`, top: `${k.y.toFixed(0)}px` }} key={k.src} />
+      ))}
+      <svg class="rb-carline" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${leg.from.stop.name} → ${leg.to.stop.name}`}>
+        <polyline points={str(all)} class="rb-carline-rest" />
+        {fraction > 0 && <polyline points={str(done)} class="rb-carline-done" />}
+        <circle cx={a[0]} cy={a[1]} r="6" class="rb-carline-start" />
+        <circle cx={b[0]} cy={b[1]} r="6" class="rb-carline-ziel" />
+        {auto && (
+          <g class="rb-carline-auto" transform={`translate(${auto[0].toFixed(1)} ${auto[1].toFixed(1)})`}>
+            <circle r="12" class="rb-carline-puls" />
+            <circle r="9" />
+            <g transform="translate(-6 -6) scale(0.5)">
+              <path d="M3 16v-3l2-5h14l2 5v3z M3 13h18" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round" />
+            </g>
           </g>
-        </g>
+        )}
+      </svg>
+      {tiles && (
+        <a class="rb-carmap-osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
+          © OpenStreetMap
+        </a>
       )}
-    </svg>
+    </div>
   );
 }
 

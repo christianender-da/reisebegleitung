@@ -1,6 +1,7 @@
 export {
   Credits,
   JourneyView,
+  OSM_TILES,
   SharedView,
   ViewingView,
   StationPanel,
