@@ -22,6 +22,12 @@ import {
   demoScene,
   isDemoJourney,
   isCarJourney,
+  dueViewerEvents,
+  markViewerEvents,
+  viewerStatus,
+  type ViewerEventKind,
+  type ViewerMarks,
+  type ViewerStatus,
   applyCarAction,
   CAR_ACTIONS,
   type CarAction,
@@ -114,6 +120,23 @@ export interface JourneyServiceOptions {
         /** jede eigene Angabe (eingetippt/Foto), z. B. um „typisch“-Tabellen zu verbessern; Fehler werden ignoriert */
         onObserved?: (o: VehicleSighting) => void | Promise<void>;
       };
+  /**
+   * Betrachter-Ereignisse (ab 0.22.0): „geteilt“, „losgefahren“, „verspätet“, „angekommen“ je Freigabe an eine Person. Die
+   * einbindende App entscheidet, ob und wie sie benachrichtigt (Text z. B. mit tripEventMessage). Fehler werden ignoriert.
+   */
+  onTripEvent?: (e: TripEvent) => void | Promise<void>;
+}
+
+export interface TripEvent {
+  kind: 'shared' | ViewerEventKind;
+  /** Empfänger (Kennung der einbettenden App) */
+  viewer: string;
+  grantId: string;
+  scope: string;
+  tripId: string;
+  /** Anzeigename des Teilenden */
+  sharedBy: string | null;
+  status: ViewerStatus;
 }
 
 /** Foto zur Auswertung: verkleinertes JPEG/PNG/WebP (base64, ohne Metadaten) mit Hinweisen zur Fahrt */
@@ -572,6 +595,39 @@ export function createJourneyService(opts: JourneyServiceOptions) {
     return { trip, expiresAt: shareExpiry(r.arriveAt) };
   }
 
+  /** Stand für Betrachter (Testfahrt: Zeiten der laufenden Szene) */
+  async function statusFor(r: TripRecord, t: number): Promise<ViewerStatus> {
+    // Testfahrt: Zeiten wandern mit der Runde – Verspätung gegen die eigene Planzeit, nicht gegen die beim Anlegen gespeicherte
+    if (isDemoJourney(r.journey)) {
+      const d = (await demoRecord(r, t)).record;
+      return viewerStatus(d.journey, d.boarding, t);
+    }
+    return viewerStatus(r.journey, r.boarding, t, r.plannedJourney);
+  }
+
+  async function emit(e: TripEvent) {
+    if (!opts.onTripEvent) return;
+    try {
+      await opts.onTripEvent(e);
+    } catch (err) {
+      console.warn('reisebegleitung onTripEvent', e.kind, String(err));
+    }
+  }
+
+  /** fällige Betrachter-Ereignisse einer Reise melden (nur Reisen, die schon einmal mit Personen geteilt wurden) */
+  async function checkViewerEvents(r: TripRecord, t: number): Promise<number> {
+    // nach „angekommen“ kommt nichts mehr – dann auch nichts mehr rechnen (Testfahrten lesen sonst jede Minute Einstellungen)
+    if (!r.viewerEvents || r.viewerEvents.arrived) return 0;
+    const st = await statusFor(r, t);
+    const due = dueViewerEvents(st, r.viewerEvents);
+    if (!due.length) return 0;
+    // erst merken, dann melden – lieber eine Nachricht verlieren als doppelt schicken
+    await store.setViewerEvents(r.id, markViewerEvents(st, r.viewerEvents, t));
+    const grants = await store.listGrants(r.scope, r.id);
+    for (const kind of due) for (const g of grants) await emit({ kind, viewer: g.viewer, grantId: g.id, scope: r.scope, tripId: r.id, sharedBy: g.sharedBy, status: st });
+    return due.length * grants.length;
+  }
+
   /** Datensatz einer gültigen Freigabe an `viewer` (ohne Live-Abgleich) */
   async function grantedRecord(viewer: string, grantId: string): Promise<{ grant: GrantRecord; record: TripRecord } | null> {
     if (!viewer || !/^[\w-]{6,32}$/.test(grantId)) return null;
@@ -893,6 +949,11 @@ export function createJourneyService(opts: JourneyServiceOptions) {
         createdAt: nowIso(),
       };
       await store.addGrant(g);
+      // Betrachter-Ereignisse ab jetzt prüfen; was schon vorbei ist, gilt als gemeldet (steht in der Nachricht „geteilt“)
+      const t = Date.now();
+      const st = await statusFor(r, t).catch(() => null);
+      if (st && !r.viewerEvents) await store.setViewerEvents(r.id, markViewerEvents(st, {}, t, true));
+      if (st) await emit({ kind: 'shared', viewer: g.viewer, grantId: g.id, scope, tripId, sharedBy: g.sharedBy, status: st });
       return { id: g.id, viewer: g.viewer, label: g.viewerLabel, createdAt: g.createdAt, expiresAt: shareExpiry(r.arriveAt) };
     },
 
@@ -1276,14 +1337,23 @@ export function createJourneyService(opts: JourneyServiceOptions) {
     },
 
     /** Hintergrund (z. B. Cron jede Minute): alle laufenden Reisen auffrischen, wenn fällig */
-    async refreshActive(): Promise<{ checked: number; refreshed: number }> {
+    async refreshActive(): Promise<{ checked: number; refreshed: number; events: number }> {
       const t = Date.now();
       const rows = await store.listActive(new Date(t + LIVE_BEFORE_MS).toISOString(), new Date(t - LIVE_AFTER_MS).toISOString());
       // höchstens 3 Reisen je Lauf (Unteranfragen-Limit), die mit der nächsten Abfahrt zuerst – der Rest folgt im nächsten Lauf
       // Testfahrten nie im Hintergrund (keine Abfragen, keine Benachrichtigungen)
       const due = rows.filter((r) => !isDemoJourney(r.journey) && refreshDue(r, t)).slice(0, MAX_REFRESH_PER_RUN);
-      for (const r of due) await refresh(r).catch((e) => console.warn('reisebegleitung refresh', r.id, String(e)));
-      return { checked: rows.length, refreshed: due.length };
+      const fresh = new Map<string, TripRecord>();
+      for (const r of due)
+        await refresh(r)
+          .then((x) => fresh.set(r.id, x.record))
+          .catch((e) => console.warn('reisebegleitung refresh', r.id, String(e)));
+      // Betrachter-Ereignisse (ab 0.22.0): nur Reisen, die mit Personen geteilt sind – auch Testfahrten (rechnen lokal)
+      let events = 0;
+      if (opts.onTripEvent)
+        for (const r of rows)
+          if (r.viewerEvents && !r.viewerEvents.arrived) events += await checkViewerEvents(fresh.get(r.id) ?? r, t).catch((e) => (console.warn('reisebegleitung viewer events', r.id, String(e)), 0));
+      return { checked: rows.length, refreshed: due.length, events };
     },
   };
 }
@@ -1310,6 +1380,59 @@ const PUSH_TEXT = {
     none: 'No suitable alternative found – please check yourself.',
   },
 };
+
+const EVENT_TEXT = {
+  de: {
+    someone: 'Jemand',
+    sharedTitle: '{name} hat eine Reise mit dir geteilt',
+    sharedBody: '{from} → {to}, ab {dep}',
+    sharedUnderway: '{from} → {to}, unterwegs – an {arr}',
+    sharedArrived: '{from} → {to}, angekommen {arr}',
+    departedTitle: '{icon} {name} ist losgefahren',
+    departedBody: '{from} → {to}, an {arr}',
+    arrivedTitle: '🏁 {name} ist angekommen',
+    arrivedEstimated: '🏁 {name} ist voraussichtlich angekommen',
+    arrivedBody: '{to}, {arr}',
+    delayedTitle: '⏱ {name} kommt später an',
+    delayedBody: '{to} jetzt ca. {arr}',
+    late: ' (+{n} min)',
+  },
+  en: {
+    someone: 'Someone',
+    sharedTitle: '{name} shared a journey with you',
+    sharedBody: '{from} → {to}, departs {dep}',
+    sharedUnderway: '{from} → {to}, on the way – arrives {arr}',
+    sharedArrived: '{from} → {to}, arrived {arr}',
+    departedTitle: '{icon} {name} is on the way',
+    departedBody: '{from} → {to}, arrives {arr}',
+    arrivedTitle: '🏁 {name} has arrived',
+    arrivedEstimated: '🏁 {name} has probably arrived',
+    arrivedBody: '{to}, {arr}',
+    delayedTitle: '⏱ {name} will arrive later',
+    delayedBody: '{to} now around {arr}',
+    late: ' (+{n} min)',
+  },
+};
+
+/** Text einer Benachrichtigung für Betrachter (Uhrzeiten in deutscher Zeit) */
+export function tripEventMessage(e: Pick<TripEvent, 'kind' | 'sharedBy' | 'status'>, lang: 'de' | 'en'): { title: string; body: string } {
+  const T = EVENT_TEXT[lang];
+  const s = e.status;
+  const time = (iso: string) => (iso ? new Date(iso).toLocaleTimeString(lang === 'de' ? 'de-DE' : 'en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' }) : '?');
+  const late = s.delayMin >= 2 ? T.late.replace('{n}', String(s.delayMin)) : '';
+  const v: Record<string, string> = { name: e.sharedBy || T.someone, from: s.from, to: s.to, dep: time(s.departAt), arr: time(s.arriveAt) + late, icon: s.car ? '🚗' : '🚆' };
+  const fill = (x: string) => x.replace(/\{(\w+)\}/g, (_, k: string) => v[k] ?? '');
+  switch (e.kind) {
+    case 'shared':
+      return { title: fill(T.sharedTitle), body: fill(s.arrived ? T.sharedArrived : s.departed ? T.sharedUnderway : T.sharedBody) };
+    case 'departed':
+      return { title: fill(T.departedTitle), body: fill(T.departedBody) };
+    case 'arrived':
+      return { title: fill(s.estimated ? T.arrivedEstimated : T.arrivedTitle), body: fill(T.arrivedBody) };
+    case 'delayed':
+      return { title: fill(T.delayedTitle), body: fill(T.delayedBody) };
+  }
+}
 
 /** Text der Benachrichtigung zu neuen Alternativen */
 export function pushMessage(r: Pick<TripRecord, 'alternatives'>, lang: 'de' | 'en'): { title: string; body: string } {

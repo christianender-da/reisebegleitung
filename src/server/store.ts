@@ -2,7 +2,7 @@
  * Speicher für Reisen. Mitgeliefert: D1 (Cloudflare) – siehe d1.ts und migrations/0001_journey.sql.
  * „scope“ trennt unabhängige Reiselisten (z. B. je Dashboard-Widget; eigenständige App: „default“).
  */
-import type { AlternativeOption, AlternativeReason, Boarding, Journey, Mode, Stop, Ticket } from '../core/index.ts';
+import type { AlternativeOption, AlternativeReason, Boarding, Journey, Mode, Stop, Ticket, ViewerMarks } from '../core/index.ts';
 import type { PushSubscriptionJSON } from './webpush.ts';
 
 export interface TripRecord {
@@ -26,6 +26,8 @@ export interface TripRecord {
   boarding: Boarding;
   /** gefundene Alternativen, solange die Reise so nicht klappt */
   alternatives: StoredAlternatives | null;
+  /** Betrachter-Ereignisse (ab 0.22.0): schon gemeldet; null/fehlt = nie mit Personen geteilt → keine Prüfung */
+  viewerEvents?: ViewerMarks | null;
 }
 
 export interface StoredAlternatives {
@@ -88,6 +90,7 @@ export interface TripStore {
   insert(trip: TripRecord): Promise<void>;
   setBoarding(id: string, boarding: Boarding): Promise<void>;
   setAlternatives(id: string, alternatives: StoredAlternatives | null): Promise<void>;
+  setViewerEvents(id: string, marks: ViewerMarks): Promise<void>;
   addShare(s: ShareRecord): Promise<void>;
   getShare(tokenHash: string): Promise<ShareRecord | null>;
   listShares(scope: string, tripId: string): Promise<ShareRecord[]>;
