@@ -331,25 +331,31 @@ export function waehleReise(d: JourneyData | null, scope: string, now = Date.now
   return null;
 }
 
-function useFigur(scope: string | null, figurFuer?: (scope: string) => Figurart | Promise<Figurart>): Figurart {
-  const cache = useRef(new Map<string, Figurart>());
-  const [f, setF] = useState<Figurart>('neutral');
+/** Figur je Bereich, für alle Szenen-Instanzen gemerkt (nach dem Remount nicht erst wieder „neutral“) */
+const figurCache = new Map<string, Figurart>();
+
+/** null = noch unbekannt (dann zeigt die Szene noch nichts statt kurz Alex bzw. das falsche Auto, 2026-12-17) */
+function useFigur(scope: string | null, figurFuer?: (scope: string) => Figurart | Promise<Figurart>): Figurart | null {
+  const sofort = !scope || !figurFuer ? 'neutral' : (figurCache.get(scope) ?? null);
+  const [f, setF] = useState<Figurart | null>(sofort);
   useEffect(() => {
     if (!scope || !figurFuer) return setF('neutral');
-    const c = cache.current.get(scope);
+    const c = figurCache.get(scope);
     if (c) return setF(c);
+    setF(null);
     let alive = true;
     Promise.resolve(figurFuer(scope))
       .then((r) => {
-        cache.current.set(scope, r);
+        figurCache.set(scope, r);
         if (alive) setF(r);
       })
-      .catch(() => undefined);
+      .catch(() => alive && setF('neutral'));
     return () => {
       alive = false;
     };
   }, [scope, figurFuer]);
-  return f;
+  // im selben Durchlauf schon richtig, wenn der Bereich wechselt und die Figur bekannt ist
+  return scope && figurFuer ? (figurCache.get(scope) ?? f) : 'neutral';
 }
 
 /** Jahreszeit der Kleidung: von der App vorgegeben (z. B. nach Außentemperatur), sonst Juni–August Sommer */
@@ -464,6 +470,8 @@ export function TravelScene({ data, scope, demo, lang = 'de', figurFuer, saison:
   const figurArt = useFigur(demo ? scope : (gewaehlt?.k.scope ?? null), figurFuer);
   const saison = saisonVorgabe ?? saisonNachMonat();
   const figur: Figur = `${figurArt === 'eigene' ? 'eigene' : 'alex'}-${saison}`;
+  // Reisedaten noch nicht geladen bzw. Figur noch unbekannt: ruhige leere Fläche statt kurz Depot oder falschem Auto (2026-12-17)
+  if (!demo && (data === null || (szene.art !== 'depot' && figurArt === null))) return <div class="rs-stage rs-leer" aria-hidden="true" />;
 
   if (szene.art === 'auto') {
     const eigene = figurArt === 'eigene';
