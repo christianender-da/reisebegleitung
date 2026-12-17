@@ -16,7 +16,8 @@ export type Mode =
   | 'coach' // Fernbus
   | 'ferry'
   | 'other'
-  | 'walk';
+  | 'walk'
+  | 'car'; // Autoreise (ein Abschnitt, Route von Transitous, ab 0.19.0)
 
 export interface Stop {
   id: string;
@@ -62,12 +63,33 @@ export interface Leg {
   realtime: boolean;
   /** Fußweg/Umstieg: Dauer in Minuten */
   walkMin?: number;
+  /** Auto: vereinfachte Strecke als [lat, lon]-Punkte (für Linie und Position) */
+  shape?: [number, number][];
+  /** Auto: Streckenlänge in Metern */
+  distanceM?: number;
+}
+
+/** Pause einer Autoreise (from/to ISO); offen, solange to fehlt */
+export interface CarPause {
+  from: string;
+  to?: string;
+}
+
+/** Zustand einer Autoreise, gespeichert in der Reise */
+export interface CarState {
+  /** tatsächlich losgefahren (Knopf „Losgefahren“); sonst gilt die geplante Abfahrt */
+  startedAt?: string;
+  pauses: CarPause[];
+  /** Dach (Cabrio): von Hand gestellt; fehlt = automatisch (z. B. nach Wetter in der einbindenden App) */
+  roof?: 'open' | 'closed';
 }
 
 export interface Journey {
   legs: Leg[];
   /** Anzeigenamen von Start und Ziel wie gesucht (Haltestellennamen in den Daten sind teils ohne Ort, z. B. „Hauptbahnhof“) */
   title?: { from: string; to: string };
+  /** nur bei Autoreisen */
+  car?: CarState;
 }
 
 export interface StopHit {
@@ -76,4 +98,8 @@ export interface StopHit {
   /** Ort/Region zur Unterscheidung gleichnamiger Halte */
   place?: string;
   modes: Mode[];
+  /** Ortssuche (Auto): Art und Koordinaten; id ist dann „lat,lon“ */
+  kind?: 'stop' | 'place' | 'address';
+  lat?: number;
+  lon?: number;
 }

@@ -8,6 +8,8 @@
  * - Fußweg und Warten nach dem Verkehrsmittel der nächsten Fahrt: Zug → Bahnhof/Bahnsteig, Tram/U-Bahn → Tram-Haltestelle,
  *   Bus/Fernbus → Bushaltestelle; mit Wartenden aus dem Figurenkatalog
  * - unterwegs: Fernverkehr, Nahverkehr, Straßenbahn, Bus – mit Mitreisenden, Landschaft/Stadt hinter den Fenstern
+ * - Auto (ab 0.19.0): schläft (Abfahrt in bis zu 12 h), beladen (letzte 10 min), Fahrt (Band Autobahn), Stau, Pause, entladen
+ *   (bis 15 min nach Ankunft); eigene Figur im Auto der App (Fahrt/Stau nach Dach offen/zu), Alex im neutralen Auto
  * Figur: „neutral“ (Alex, Bilder im Paket) oder „eigene“ (Bilder der einbindenden App über `bilder`, Schlüssel mit `-eigene-`;
  * fehlt ein Bild, wird Alex genommen). Welche Figur zu einer Reise gehört, entscheidet die App (`figurFuer`).
  * Bilder: mit Codex erzeugt, Originale und Prompts in einem privaten Repo des Autors; hier WebP-Ableitungen.
@@ -15,6 +17,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { progress } from '../../core/progress.ts';
+import { carProgress, isCarJourney } from '../../core/car.ts';
 import type { Journey, Leg } from '../../core/types.ts';
 import type { Boarding } from '../../core/boarding.ts';
 import type { JourneyData } from '../JourneyView.tsx';
@@ -87,7 +90,34 @@ export type Szene =
   | { art: 'fussweg'; ort: Ort; abfahrt: string; min: number; koffer?: boolean }
   | { art: 'bahnsteig'; ort: Ort; gleis?: string; linie?: string; ziel?: string; abfahrt: string; min: number; koffer?: boolean; gruppe: string | null }
   /** faehrt: zwischen tatsächlicher Abfahrt und Ankunft und nicht gerade an einem Zwischenhalt  */
-  | { art: 'fahrt'; fz: Fahrzeug; halt?: string; gruppe: string | null; faehrt: boolean };
+  | { art: 'fahrt'; fz: Fahrzeug; halt?: string; gruppe: string | null; faehrt: boolean }
+  /** Autoreise; zeit = Abfahrt (vorher), Ankunft (unterwegs/danach) bzw. Pausenbeginn; dach nur für die eigene Figur */
+  | { art: 'auto'; zustand: AutoZustand; zeit: string; min?: number; km?: number; dach?: Dach };
+
+export type AutoZustand = 'schlaeft' | 'beladen' | 'fahrt' | 'stau' | 'pause' | 'entladen';
+export type Dach = 'offen' | 'zu';
+const AUTO_SCHLAEFT_H = 12;
+const AUTO_BELADEN_MIN = 10;
+const AUTO_ENTLADEN_MIN = 15;
+/** Band hinter Scheiben und (offen) Himmel: oberer Teil des Bildes, flach (Prozent von 1536) */
+const AUTO_BAND: [number, number] = [0, 46];
+
+function autoSzene(j: Journey, now: number): Szene {
+  const p = carProgress(j, now);
+  const roof = j.car?.roof;
+  const dach: Dach | undefined = roof === 'open' ? 'offen' : roof === 'closed' ? 'zu' : undefined;
+  const bis = (iso: string) => Math.max(0, Math.round((ms(iso) - now) / 60_000));
+  const km = p.totalM ? Math.round((p.totalM - p.doneM) / 1000) : undefined;
+  if (p.phase === 'before') {
+    const min = (ms(p.departAt) - now) / 60_000;
+    if (min > AUTO_SCHLAEFT_H * 60) return { art: 'depot' };
+    return { art: 'auto', zustand: min > AUTO_BELADEN_MIN ? 'schlaeft' : 'beladen', zeit: p.departAt, min: bis(p.departAt), dach };
+  }
+  if (p.phase === 'paused') return { art: 'auto', zustand: 'pause', zeit: p.pausedSince!, km, dach };
+  if (p.phase === 'riding') return { art: 'auto', zustand: 'fahrt', zeit: p.arriveAt, min: bis(p.arriveAt), km, dach };
+  if (now < ms(p.arriveAt) + AUTO_ENTLADEN_MIN * 60_000) return { art: 'auto', zustand: 'entladen', zeit: p.arriveAt, dach };
+  return { art: 'depot' };
+}
 
 export function fahrzeug(mode: Leg['mode']): Fahrzeug {
   if (mode === 'highspeed' || mode === 'longdistance' || mode === 'night') return 'fernverkehr';
@@ -163,6 +193,7 @@ export function szeneFuer(trip: { id: string; journey: Journey; boarding?: Board
 
 function szeneOhneKoffer(trip: { id: string; journey: Journey; boarding?: Boarding }, now: number): Szene {
   const j = trip.journey;
+  if (isCarJourney(j)) return autoSzene(j, now);
   const ph = progress(j, now, trip.boarding).phase;
   if (ph.kind === 'arrived') return { art: 'depot' };
   if (ph.kind === 'before') {
@@ -264,6 +295,17 @@ export function demoSzenen(now = Date.now()): Szene[] {
   }
   const halte: Record<Fahrzeug, string> = { fernverkehr: 'Frankfurt (Main) Flughafen', nahverkehr: 'Langen (Hess)', tram: 'Luisenplatz', bus: 'Bahnhof' };
   for (const fz of Object.keys(GRUPPEN) as Fahrzeug[]) for (const g of [null, ...GRUPPEN[fz]]) out.push({ art: 'fahrt', fz, halt: halte[fz], gruppe: g, faehrt: true });
+  const in3h = new Date(now + 3 * 3600_000).toISOString();
+  out.push(
+    { art: 'auto', zustand: 'schlaeft', zeit: new Date(now + 90 * 60_000).toISOString(), min: 90 },
+    { art: 'auto', zustand: 'beladen', zeit: in8, min: 8 },
+    { art: 'auto', zustand: 'fahrt', zeit: in3h, min: 180, km: 280, dach: 'zu' },
+    { art: 'auto', zustand: 'fahrt', zeit: in3h, min: 180, km: 280, dach: 'offen' },
+    { art: 'auto', zustand: 'stau', zeit: in3h, min: 195, km: 240, dach: 'zu' },
+    { art: 'auto', zustand: 'stau', zeit: in3h, min: 195, km: 240, dach: 'offen' },
+    { art: 'auto', zustand: 'pause', zeit: new Date(now - 12 * 60_000).toISOString(), km: 150 },
+    { art: 'auto', zustand: 'entladen', zeit: new Date(now - 3 * 60_000).toISOString() },
+  );
   return out;
 }
 
@@ -317,9 +359,11 @@ export interface TravelSceneProps {
   saison?: Saison;
   /** Bilder der App (Name ohne Endung → URL), z. B. die eigene Figur „fernverkehr-eigene-winter“ */
   bilder?: Record<string, string>;
+  /** Autoreisen, eigene Figur: Dach offen, wenn in der Reise nichts gestellt ist (z. B. nach Wetter: warm und trocken); ohne → Sommer offen */
+  dachOffen?: boolean;
 }
 
-export function TravelScene({ data, scope, demo, lang = 'de', figurFuer, saison: saisonVorgabe, bilder }: TravelSceneProps) {
+export function TravelScene({ data, scope, demo, lang = 'de', figurFuer, saison: saisonVorgabe, bilder, dachOffen }: TravelSceneProps) {
   const i = useMemo(() => i18n(lang), [lang]);
   const t = i.t;
   const fmtTime = i.time;
@@ -335,6 +379,50 @@ export function TravelScene({ data, scope, demo, lang = 'de', figurFuer, saison:
   const saison = saisonVorgabe ?? saisonNachMonat();
   const figur: Figur = `${figurArt === 'eigene' ? 'eigene' : 'alex'}-${saison}`;
 
+  if (szene.art === 'auto') {
+    const eigene = figurArt === 'eigene';
+    const dach: Dach = szene.dach ?? ((dachOffen ?? saison === 'sommer') ? 'offen' : 'zu');
+    const z = szene.zustand;
+    // eigene Figur: Fahrt/Stau nach Dach, sonst nach Saison; fehlt ein Bild der App → Alex im neutralen Auto
+    const name = eigene && (z === 'fahrt' || z === 'stau') ? `auto-${z}-eigene-${dach}` : `auto-${z}-${eigene ? 'eigene' : 'alex'}-${saison}`;
+    const src = bilder?.[name] ?? holeBild(`auto-${z}-alex-${saison}`, bilder);
+    const innen = z === 'fahrt' || z === 'stau';
+    const rest = szene.min !== undefined ? (szene.min >= 60 ? `${Math.floor(szene.min / 60)} h ${String(szene.min % 60).padStart(2, '0')}` : `${szene.min} min`) : '';
+    const text =
+      z === 'schlaeft'
+        ? t('rsCarSleep', { time: fmtTime(szene.zeit) })
+        : z === 'beladen'
+          ? t('rsCarLoad', { time: fmtTime(szene.zeit), min: szene.min ?? 0 })
+          : z === 'fahrt'
+            ? t('rsCarDrive', { rest, km: szene.km ?? '–' })
+            : z === 'stau'
+              ? t('rsCarJam', { time: fmtTime(szene.zeit) })
+              : z === 'pause'
+                ? t('rsCarPause', { time: fmtTime(szene.zeit) })
+                : t('rsCarUnload');
+    return mitText(
+      <div class={`rs-stage rs-auto${z === 'stau' ? ' rs-steht' : ''}`} role="img" aria-label={text}>
+        {innen && (
+          <div class="rs-draussen rs-draussen-flach">
+            <div class="rs-band rs-band-flach" style={{ top: `${AUTO_BAND[0]}%`, height: `${AUTO_BAND[1]}%`, animationDuration: '45s' }}>
+              <img src={bild(`band-${z === 'stau' ? 'stau' : 'autobahn'}`)} alt="" />
+              <img src={bild(`band-${z === 'stau' ? 'stau' : 'autobahn'}`)} alt="" />
+            </div>
+          </div>
+        )}
+        <div class={innen ? 'rs-ruetteln' : z === 'schlaeft' ? 'rs-atmen rs-ebene' : 'rs-ebene'}>
+          <img class="rs-ebene" src={src} alt="" />
+        </div>
+        {z === 'schlaeft' && (
+          <>
+            <Z x={38} y={44} d={0} />
+            <Z x={58} y={40} d={1.3} />
+          </>
+        )}
+      </div>,
+      text,
+    );
+  }
   if (szene.art === 'depot')
     return mitText(
       <div class="rs-stage" role="img" aria-label={t('rsDepot')}>
@@ -432,7 +520,7 @@ export interface MitSzeneProps extends Omit<TravelSceneProps, 'demo'> {
  * Hülle: links der Inhalt (z. B. JourneyView), rechts – nur wenn breit genug und im Querformat – die Reiseszene (Aufteilung 2:1,
  * Bild 5:6 in voller Spaltenbreite, wandert beim Scrollen mit). Unter der Grenze wird die Szene nicht gerendert (lädt nichts).
  */
-export function MitSzene({ data, scope, demoErlaubt = false, klasse = '', lang = 'de', figurFuer, saison, bilder, children }: MitSzeneProps) {
+export function MitSzene({ data, scope, demoErlaubt = false, klasse = '', lang = 'de', figurFuer, saison, bilder, dachOffen, children }: MitSzeneProps) {
   const i = useMemo(() => i18n(lang), [lang]);
   const t = i.t;
   const ref = useRef<HTMLDivElement>(null);
@@ -446,7 +534,7 @@ export function MitSzene({ data, scope, demoErlaubt = false, klasse = '', lang =
       <div class="rs-links">{children}</div>
       {breit && (
         <div class="rs-szene">
-          <TravelScene data={data} scope={scope} demo={demo === null ? null : szenen[demo]} lang={lang} figurFuer={figurFuer} saison={saison} bilder={bilder} />
+          <TravelScene data={data} scope={scope} demo={demo === null ? null : szenen[demo]} lang={lang} figurFuer={figurFuer} saison={saison} bilder={bilder} dachOffen={dachOffen} />
           {demoErlaubt &&
             (demo === null ? (
               <div class="rs-demo">

@@ -6,8 +6,8 @@
 import type { Mode } from './types.ts';
 
 const WORD: Record<'de' | 'en', Partial<Record<Mode, string>>> = {
-  de: { bus: 'Bus', coach: 'Fernbus', tram: 'Tram', ferry: 'Fähre', subway: 'U-Bahn', suburban: 'S-Bahn', regional: 'Zug', longdistance: 'Zug', highspeed: 'Zug', night: 'Nachtzug' },
-  en: { bus: 'Bus', coach: 'Coach', tram: 'Tram', ferry: 'Ferry', subway: 'Subway', suburban: 'S-Bahn', regional: 'Train', longdistance: 'Train', highspeed: 'Train', night: 'Night train' },
+  de: { bus: 'Bus', coach: 'Fernbus', tram: 'Tram', ferry: 'Fähre', subway: 'U-Bahn', suburban: 'S-Bahn', regional: 'Zug', longdistance: 'Zug', highspeed: 'Zug', night: 'Nachtzug', car: 'Auto' },
+  en: { bus: 'Bus', coach: 'Coach', tram: 'Tram', ferry: 'Ferry', subway: 'Subway', suburban: 'S-Bahn', regional: 'Train', longdistance: 'Train', highspeed: 'Train', night: 'Night train', car: 'Car' },
 };
 const ALWAYS: Mode[] = ['bus', 'coach', 'tram', 'ferry'];
 

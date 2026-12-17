@@ -71,7 +71,7 @@ export interface LiteNerd {
 }
 
 function nerdLines(i: I18n, l: Leg, nerd: LiteNerd | undefined, now: number): string {
-  if (!nerd?.on) return '';
+  if (!nerd?.on || l.mode === 'car') return '';
   const g = nerd.guess?.(l);
   const acc = g ? ` (${esc(i.t(g.accuracy === 'exact' ? 'acc_exact' : g.accuracy === 'typical' ? 'acc_typical' : 'acc_product'))})` : '';
   const pos = positionText(i, estimatePosition(l, now));

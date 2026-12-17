@@ -5,7 +5,7 @@
  * (> 720 /plan-Anfragen pro Tag nur nach Absprache), User-Agent mit Anwendungsname, Version und Kontakt,
  * sichtbarer Link auf https://transitous.org/sources/.
  */
-import { motisJourney, motisLeg, motisStopHit, type MotisItinerary, type MotisLeg, type MotisMatch } from './motis.ts';
+import { motisCarJourney, motisJourney, motisLeg, motisPlaceHit, motisStopHit, type MotisItinerary, type MotisLeg, type MotisMatch } from './motis.ts';
 import type { Journey, Leg, Mode, StopHit } from './types.ts';
 
 export const TRANSITOUS_API = 'https://api.transitous.org';
@@ -47,7 +47,7 @@ export interface PlanOptions {
 }
 
 /** Eigene Modi → MOTIS-transitModes */
-const MOTIS_MODES: Record<Exclude<Mode, 'walk' | 'other'>, string[]> = {
+const MOTIS_MODES: Record<Exclude<Mode, 'walk' | 'other' | 'car'>, string[]> = {
   highspeed: ['HIGHSPEED_RAIL'],
   longdistance: ['LONG_DISTANCE'],
   night: ['NIGHT_RAIL'],
@@ -72,6 +72,17 @@ export interface TransitousClient {
   plan(opts: PlanOptions): Promise<Journey[]>;
   /** Fahrtverlauf einer Fahrt mit Echtzeit (alle Halte); null, wenn die Fahrt unbekannt ist */
   trip(tripId: string): Promise<Leg[] | null>;
+  /** Ortssuche für Autoreisen: Adressen, Orte, Halte mit Koordinaten (optional, ab 0.19.0) */
+  searchPlaces?(text: string, results?: number): Promise<StopHit[]>;
+  /** Autoroute (directModes=CAR); null = keine Route */
+  planCar?(opts: CarPlanOptions): Promise<Journey | null>;
+}
+
+export interface CarPlanOptions {
+  from: { name: string; lat: number; lon: number };
+  to: { name: string; lat: number; lon: number };
+  time?: string;
+  arriveBy?: boolean;
 }
 
 export function createClient(opts: ClientOptions): TransitousClient {
@@ -80,9 +91,13 @@ export function createClient(opts: ClientOptions): TransitousClient {
   const doFetch = opts.fetch ?? fetch;
   const language = opts.language ?? 'de';
 
-  async function get<T>(path: string, params: Record<string, string | number | boolean | undefined>): Promise<T> {
+  async function get<T>(path: string, params: Record<string, string | number | boolean | null | undefined>): Promise<T> {
     const url = new URL(base + path);
-    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') url.searchParams.set(k, String(v));
+    // null = Parameter leer senden (z. B. transitModes= → nur Direktverbindung)
+    for (const [k, v] of Object.entries(params)) {
+      if (v === null) url.searchParams.set(k, '');
+      else if (v !== undefined && v !== '') url.searchParams.set(k, String(v));
+    }
     let res: Response | undefined;
     // ein zweiter Versuch bei Netzfehlern und 429/5xx (kurze Aussetzer)
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -134,6 +149,30 @@ export function createClient(opts: ClientOptions): TransitousClient {
         language,
       });
       return (res.itineraries ?? []).map(motisJourney);
+    },
+
+    async searchPlaces(text, results = 8) {
+      const q = text.trim();
+      if (q.length < 2) return [];
+      const matches = await get<MotisMatch[]>('/api/v1/geocode', { text: q, numResults: results, language });
+      return (Array.isArray(matches) ? matches : []).map(motisPlaceHit).filter((h): h is StopHit => !!h);
+    },
+
+    async planCar(p) {
+      const res = await get<{ direct?: MotisItinerary[] }>('/api/v6/plan', {
+        fromPlace: `${p.from.lat},${p.from.lon}`,
+        toPlace: `${p.to.lat},${p.to.lon}`,
+        time: p.time,
+        arriveBy: p.arriveBy ? true : undefined,
+        directModes: 'CAR',
+        // leer = keine ÖPNV-Suche (schont Transitous)
+        transitModes: null,
+        // bis 16 h Fahrt (MOTIS-Standard ist kürzer)
+        maxDirectTime: 57600,
+        language,
+      });
+      const it = res.direct?.[0];
+      return it ? motisCarJourney(it, p.from, p.to) : null;
     },
 
     async trip(tripId) {

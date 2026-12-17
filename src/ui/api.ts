@@ -1,5 +1,5 @@
 /** Client für die HTTP-Schnittstelle (server/handler.ts), eingehängt unter `base` */
-import type { Journey, NearbyView, StationView, StopHit, Ticket, VehicleView } from '../core/index.ts';
+import type { CarAction, Journey, NearbyView, StationView, StopHit, Ticket, VehicleView } from '../core/index.ts';
 import type { GrantInfo, ShareInfo, ShareTarget, TripView, ViewingTrip } from '../server/service.ts';
 
 export class JourneyApiError extends Error {
@@ -69,6 +69,19 @@ export interface JourneyApi {
   identifyVehicle?(id: string, leg: number, image: string): Promise<{ vehicle: VehicleView; result: { number?: string | null; series?: string | null; confidence: string; reason?: string } | null; saved: boolean }>;
   stops(q: string): Promise<{ hits: StopHit[]; error?: string }>;
   plan(p: PlanParams): Promise<{ planId: string; journeys: Journey[] }>;
+  /** Autoreisen (ab 0.19.0, optional): Ortssuche, Route, Knöpfe (Losgefahren, Pause/Weiter, Dach) */
+  places?(q: string): Promise<{ hits: StopHit[]; error?: string }>;
+  planCar?(p: CarPlanParams): Promise<{ planId: string; journeys: Journey[] }>;
+  car?(id: string, action: CarAction): Promise<{ trip: TripView }>;
+}
+
+export interface CarPlanParams {
+  from: string;
+  to: string;
+  fromName?: string;
+  toName?: string;
+  time: string;
+  arriveBy: boolean;
 }
 
 export interface ApiOptions {
@@ -144,6 +157,12 @@ export function createJourneyApi(base: string, opts: ApiOptions = {}): JourneyAp
     clearVehicle: (id, leg) => call(`/trips/${encodeURIComponent(id)}/legs/${leg}/vehicle`, { method: 'DELETE' }),
     identifyVehicle: (id, leg, image) => call(`/trips/${encodeURIComponent(id)}/legs/${leg}/vehicle/photo`, { body: { image } }),
     stops: (q) => call(`/stops?q=${encodeURIComponent(q)}`),
+    places: (q) => call(`/places?q=${encodeURIComponent(q)}`),
+    planCar: (p) =>
+      call(
+        `/plan-car?${new URLSearchParams({ from: p.from, to: p.to, fromName: p.fromName ?? '', toName: p.toName ?? '', time: p.time, arriveBy: p.arriveBy ? '1' : '0' })}`,
+      ),
+    car: (id, action) => call(`/trips/${encodeURIComponent(id)}/car`, { body: { action } }),
     plan: (p) =>
       call(
         `/plan?${new URLSearchParams({
