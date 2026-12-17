@@ -165,7 +165,7 @@ Szenen: Depot (keine Reise), Fußweg und Warten je nach nächstem Verkehrsmittel
 Wartenden), unterwegs Fernverkehr, Nahverkehr, Straßenbahn, Bus (mit Mitreisenden, Landschaft hinter den Fenstern, „Nächster Halt“),
 Bewegung erst ab der Abfahrt; `prefers-reduced-motion` ohne Animation. Daten kommen über `onData` der Ansichten. Optionen:
 `figurFuer(scope)` → `'eigene' | 'neutral'`, `bilder` (eigene Figur: Bilder mit `-eigene-` im Namen, z. B. `fernverkehr-eigene-winter`,
-`fussweg-eigene-sommer-koffer`; fehlende Bilder fallen auf die neutrale Figur zurück), `saison` (`'winter' | 'sommer'`, sonst nach Monat),
+`fussweg-eigene-sommer-koffer`; fehlende Bilder fallen auf die neutrale Figur zurück), `saison` (`'winter' | 'sommer'`, sonst nach Monat; im Winter auch die Landschaft vor dem Fenster, ab 0.20.0),
 `demoErlaubt` (Durchblättern), `lang`. Abstand oben beim Mitwandern: CSS-Variable `--rs-szene-oben`.
 Die eigenständige App zeigt die Szene im Reise-Bereich und auf Teilen-Links; eine eigene Figur lässt sich als statische Dateien
 neben die App legen: `/eigene-figur/bilder.json` = `{ "<name>": "<url>" }`. Ohne diese Datei erscheint die neutrale Figur.
