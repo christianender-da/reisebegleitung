@@ -2182,10 +2182,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Ausschnitt 4:3 in voller Breite, nicht mitwandernd (das Wichtige liegt im mittleren Drittel der Bilder) */
+/* Format wie auf dem iPad (5:6, Entscheidung Christian 2026-12-17) in voller Breite, nicht mitwandernd */
 .rs-szene.rs-mobil {
   position: relative;
   top: auto;
-  aspect-ratio: 4 / 3;
   max-height: none;
 }

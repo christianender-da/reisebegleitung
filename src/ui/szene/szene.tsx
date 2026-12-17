@@ -622,8 +622,8 @@ function useNahe(el: HTMLElement | null) {
 }
 
 /**
- * Reiseszene unter der Reise (Ausschnitt 4:3, volle Breite), nur innerhalb von MitSzene und nur, wenn die Fläche schmal ist.
- * Nur bei einer Szene außer Depot (laufende oder bald startende Reise); ausblendbar; lädt erst beim Hinscrollen.
+ * Reiseszene unter der Reise (Format wie auf dem iPad, volle Breite), nur innerhalb von MitSzene und nur, wenn die Fläche schmal ist.
+ * Immer sichtbar (ohne Reise schlafendes Depot bzw. vor einer Autoreise das schlafende Auto), ausblendbar; lädt erst beim Hinscrollen.
  */
 export function SzeneUnten() {
   const p = useContext(SzenePlatz);
@@ -632,16 +632,10 @@ export function SzeneUnten() {
   const nahe = useNahe(el);
   const [demo, setDemo] = useState<number | null>(null);
   const szenen = useMemo(() => demoSzenen(), []);
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(id);
-  }, []);
   const i = useMemo(() => i18n(p?.lang ?? 'de'), [p?.lang]);
   if (!p) return null;
   const t = i.t;
-  const aktiv = demo !== null || !!waehleReise(p.data, p.scope, now);
-  if (!aktiv && !p.demoErlaubt) return null;
+  // immer da (Entscheidung Christian 2026-12-17): ohne Reise das schlafende Depot, vor einer Autoreise das schlafende Auto
   const n = szenen.length;
   return (
     <div class="rs-unter" ref={setEl}>
@@ -675,28 +669,24 @@ export function SzeneUnten() {
                   </button>
                 </>
               ))}
-            {aktiv && (
-              <button type="button" onClick={() => setAus(true)}>
-                {t('rsHide')}
-              </button>
+            <button type="button" onClick={() => setAus(true)}>
+              {t('rsHide')}
+            </button>
+          </div>
+          <div class="rs-szene rs-mobil">
+            {nahe && (
+              <TravelScene
+                data={p.data}
+                scope={p.scope}
+                demo={demo === null ? null : szenen[demo]}
+                lang={p.lang}
+                figurFuer={p.figurFuer}
+                saison={p.saison}
+                bilder={p.bilder}
+                dachOffen={p.dachOffen}
+              />
             )}
           </div>
-          {aktiv && (
-            <div class="rs-szene rs-mobil">
-              {nahe && (
-                <TravelScene
-                  data={p.data}
-                  scope={p.scope}
-                  demo={demo === null ? null : szenen[demo]}
-                  lang={p.lang}
-                  figurFuer={p.figurFuer}
-                  saison={p.saison}
-                  bilder={p.bilder}
-                  dachOffen={p.dachOffen}
-                />
-              )}
-            </div>
-          )}
         </>
       )}
     </div>

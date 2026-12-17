@@ -167,9 +167,9 @@ Bewegung erst ab der Abfahrt; `prefers-reduced-motion` ohne Animation. Daten kom
 `figurFuer(scope)` → `'eigene' | 'neutral'`, `bilder` (eigene Figur: Bilder mit `-eigene-` im Namen, z. B. `fernverkehr-eigene-winter`,
 `fussweg-eigene-sommer-koffer`; fehlende Bilder fallen auf die neutrale Figur zurück), `saison` (`'winter' | 'sommer'`, sonst nach Monat; im Winter auch die Landschaft vor dem Fenster, ab 0.20.0),
 `demoErlaubt` (Durchblättern), `lang`. Abstand oben beim Mitwandern: CSS-Variable `--rs-szene-oben`.
-Schmale Flächen (iPhone, iPad hochkant; ab 0.21.0): Szene **unter der Reise** im Ausschnitt 4:3 – `JourneyView`, `SharedView`
-und `ViewingView` setzen dafür innerhalb von `MitSzene` automatisch `<SzeneUnten />` ein (nur bei laufender oder bald startender
-Reise, „Ausblenden“ je Gerät gemerkt, im Datensparmodus anfangs ausgeblendet, Bilder erst beim Hinscrollen).
+Schmale Flächen (iPhone, iPad hochkant; ab 0.21.0): Szene **unter der Reise** im selben Format wie auf dem iPad – `JourneyView`,
+`SharedView` und `ViewingView` setzen dafür innerhalb von `MitSzene` automatisch `<SzeneUnten />` ein (immer, ohne Reise das
+schlafende Depot bzw. Auto; „Ausblenden“ je Gerät gemerkt, im Datensparmodus anfangs ausgeblendet, Bilder erst beim Hinscrollen).
 Die eigenständige App zeigt die Szene im Reise-Bereich und auf Teilen-Links; eine eigene Figur lässt sich als statische Dateien
 neben die App legen: `/eigene-figur/bilder.json` = `{ "<name>": "<url>" }`. Ohne diese Datei erscheint die neutrale Figur.
 Bilder (WebP, ~5 MB) mit Codex erzeugt, Originale und Prompts in einem privaten Repo des Autors.
