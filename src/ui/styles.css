@@ -1820,6 +1820,8 @@
   inset: 0;
   overflow: hidden;
   perspective: 90cqw;
+  /* heller Himmel, bis das Landschaftsband geladen ist (sonst schwarze Fenster, 2026-12-17) */
+  background: linear-gradient(#b9cde0, #dfe8ef 60%, #c9d3c4);
 }
 
 .rs-band {

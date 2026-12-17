@@ -33,3 +33,4 @@ export {
   type AutoZustand,
   type Dach,
 } from './szene/szene.tsx';
+export { bleibAktuell } from './version.ts';
