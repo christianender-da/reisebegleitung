@@ -73,7 +73,7 @@ interface Fenster {
 }
 
 /** Landschaft hinter den Scheiben, je Fensterbereich in die Tiefe laufend (Bahn, Tram, Bus, Auto) */
-function Draussen({ src, band: [top, hoehe], tempo, fenster }: { src: string | undefined; band: [number, number]; tempo: number; fenster: Fenster }) {
+function Draussen({ src, heck, fp = 45, band: [top, hoehe], tempo, fenster }: { src: string | undefined; heck?: string; fp?: number; band: [number, number]; tempo: number; fenster: Fenster }) {
   const ursprung = `50% ${top + hoehe / 2}%`;
   const ebene = (
     <div class="rs-band" style={{ top: `${top}%`, height: `${hoehe}%`, animationDuration: `${tempo}s` }}>
@@ -86,10 +86,17 @@ function Draussen({ src, band: [top, hoehe], tempo, fenster }: { src: string | u
       {fenster.hinten && (
         <div
           class="rs-heck"
-          style={{ left: `${fenster.hinten[0]}%`, width: `${fenster.hinten[1] - fenster.hinten[0]}%`, top: `${fenster.hinten[2]}%`, height: `${fenster.hinten[3] - fenster.hinten[2]}%` }}
+          style={{
+            left: `${fenster.hinten[0]}%`,
+            width: `${fenster.hinten[1] - fenster.hinten[0]}%`,
+            top: `${fenster.hinten[2]}%`,
+            height: `${fenster.hinten[3] - fenster.hinten[2]}%`,
+            // Fluchtpunkt des Rückblick-Bildes (Höhe in Prozent): dort setzt das Zusammenziehen an
+            '--rs-fp': `${heck ? fp : 45}%`,
+          }}
         >
-          <img src={src} alt="" />
-          <img src={src} alt="" />
+          <img src={heck ?? src} alt="" />
+          <img src={heck ?? src} alt="" />
         </div>
       )}
       <div class="rs-seite" style={{ perspectiveOrigin: ursprung, '--rs-bis': `${fenster.links}%` }}>
@@ -417,7 +424,10 @@ export function TravelScene({ data, scope, demo, lang = 'de', figurFuer, saison:
   const fmtTime = i.time;
   const bild = (name: string) => holeBild(name, bilder);
   // Landschaft hinter den Fenstern: im Winter das Winterband (ab 0.20.0), fehlt es → Sommerband
-  const band = (name: string) => (saisonVorgabe ?? saisonNachMonat()) === 'winter' ? (bild(`band-${name}-winter`) ?? bild(`band-${name}`)) : bild(`band-${name}`);
+  const mitSaison = (name: string) => ((saisonVorgabe ?? saisonNachMonat()) === 'winter' ? (bild(`${name}-winter`) ?? bild(name)) : bild(name));
+  const band = (name: string) => mitSaison(`band-${name}`);
+  // Rückblick durch die Heckscheibe (ab 0.21.1): Straße in Zentralperspektive, zieht sich zum Fluchtpunkt zusammen
+  const heck = (name: string) => mitSaison(`heck-${name}`);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 30_000);
@@ -455,6 +465,8 @@ export function TravelScene({ data, scope, demo, lang = 'de', figurFuer, saison:
         {innen && (
           <Draussen
             src={band(z === 'stau' ? 'stau' : 'autobahn')}
+            heck={heck(z === 'stau' ? 'stau' : 'autobahn')}
+            fp={36}
             tempo={30}
             {...AUTO_FENSTER[eigene && dach === 'offen' ? 'offen' : 'zu']}
           />
@@ -515,7 +527,7 @@ export function TravelScene({ data, scope, demo, lang = 'de', figurFuer, saison:
   return (
     <div class={`rs-stage rs-${szene.fz}${szene.faehrt ? '' : ' rs-steht'}`} role="img" aria-label={t('rsRide')}>
       {/* draußen: je Fensterbereich perspektivisch von vorn nach hinten in die Tiefe */}
-      <Draussen src={band(c.draussen)} band={c.band} tempo={c.tempo} fenster={c.fenster} />
+      <Draussen src={band(c.draussen)} heck={c.fenster.hinten ? heck(c.draussen === 'stadt' ? 'stadt' : 'autobahn') : undefined} fp={c.draussen === 'stadt' ? 47 : 36} band={c.band} tempo={c.tempo} fenster={c.fenster} />
       {szene.fz === 'tram' && szene.faehrt && <div class="rs-blitz" />}
       <div class="rs-ruetteln">
         <img class="rs-ebene" src={bild(`${szene.fz}-${figur}`)} alt="" />

@@ -1879,7 +1879,9 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transform-origin: 50% 45%;
+  /* Fluchtpunkt des Rückblick-Bildes (--rs-fp, aus szene.tsx) */
+  object-position: 50% var(--rs-fp, 45%);
+  transform-origin: 50% var(--rs-fp, 45%);
   animation: rs-heck 7s linear infinite;
 }
 
