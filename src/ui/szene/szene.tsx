@@ -8,7 +8,7 @@
  * - Fußweg und Warten nach dem Verkehrsmittel der nächsten Fahrt: Zug → Bahnhof/Bahnsteig, Tram/U-Bahn → Tram-Haltestelle,
  *   Bus/Fernbus → Bushaltestelle; mit Wartenden aus dem Figurenkatalog
  * - unterwegs: Fernverkehr, Nahverkehr, Straßenbahn, Bus – mit Mitreisenden, Landschaft/Stadt hinter den Fenstern
- * - Auto (ab 0.19.0): schläft (Abfahrt in bis zu 12 h), beladen (letzte 10 min), Fahrt (Band Autobahn), Stau, Pause, entladen
+ * - Auto (ab 0.19.0): schläft (bis zur Abfahrt, ab 0.21.2 ohne Zeitgrenze), beladen (letzte 10 min), Fahrt (Band Autobahn), Stau, Pause, entladen
  *   (bis 15 min nach Ankunft); eigene Figur im Auto der App (Fahrt/Stau nach Dach offen/zu), Alex im neutralen Auto
  * Figur: „neutral“ (Alex, Bilder im Paket) oder „eigene“ (Bilder der einbindenden App über `bilder`, Schlüssel mit `-eigene-`;
  * fehlt ein Bild, wird Alex genommen). Welche Figur zu einer Reise gehört, entscheidet die App (`figurFuer`).
@@ -148,7 +148,6 @@ export type Szene =
 
 export type AutoZustand = 'schlaeft' | 'beladen' | 'fahrt' | 'stau' | 'pause' | 'entladen';
 export type Dach = 'offen' | 'zu';
-const AUTO_SCHLAEFT_H = 12;
 const AUTO_BELADEN_MIN = 10;
 const AUTO_ENTLADEN_MIN = 15;
 /** Auto: Fenster vermessen (206 CC zu/offen, Alex' Kompaktwagen fast gleich): Seitenscheiben 0–13 % und 87–100 %, Heckscheibe 31–65 % */
@@ -165,7 +164,7 @@ function autoSzene(j: Journey, now: number): Szene {
   const km = p.totalM ? Math.round((p.totalM - p.doneM) / 1000) : undefined;
   if (p.phase === 'before') {
     const min = (ms(p.departAt) - now) / 60_000;
-    if (min > AUTO_SCHLAEFT_H * 60) return { art: 'depot' };
+    // vor einer Autoreise schläft das Auto statt des Depots – egal wie weit die Abfahrt weg ist (Wunsch Christian 2026-12-17)
     return { art: 'auto', zustand: min > AUTO_BELADEN_MIN ? 'schlaeft' : 'beladen', zeit: p.departAt, min: bis(p.departAt), dach };
   }
   if (p.phase === 'paused') return { art: 'auto', zustand: 'pause', zeit: p.pausedSince!, km, dach };
