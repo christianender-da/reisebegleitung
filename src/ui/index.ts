@@ -18,6 +18,7 @@ export { createJourneyApi, JourneyApiError, stationQuery, type ApiOptions, type 
 export { i18n, type I18n, type Lang } from './i18n.ts';
 export {
   MitSzene,
+  SzeneUnten,
   TravelScene,
   szeneFuer,
   waehleReise,

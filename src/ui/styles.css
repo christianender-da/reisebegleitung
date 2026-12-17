@@ -2140,3 +2140,52 @@
     opacity: 0.8;
   }
 }
+
+/* ---------- Szene unter der Reise (schmal: iPhone, iPad hochkant; ab 0.21.0) ---------- */
+.rs-unter {
+  margin: 4px 0 12px;
+}
+
+.rs-unter-kopf,
+.rs-unter-zu {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  color: var(--rb-muted, var(--muted, #646b75));
+  font-size: 0.85rem;
+}
+
+.rs-unter-kopf > span:first-child {
+  margin-right: auto;
+}
+
+.rs-unter-zu {
+  justify-content: space-between;
+  padding: 8px 12px;
+  border: 1px dashed var(--rb-line, var(--line, #e1e4e8));
+  border-radius: 12px;
+}
+
+.rs-unter button {
+  border: 1px solid var(--rb-line, var(--line, #e1e4e8));
+  background: var(--rb-card, var(--card, #fff));
+  color: var(--rb-text, var(--text, #16191d));
+  border-radius: 8px;
+  padding: 4px 10px;
+  min-height: 32px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.rs-unter-pos {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Ausschnitt 4:3 in voller Breite, nicht mitwandernd (das Wichtige liegt im mittleren Drittel der Bilder) */
+.rs-szene.rs-mobil {
+  position: relative;
+  top: auto;
+  aspect-ratio: 4 / 3;
+  max-height: none;
+}

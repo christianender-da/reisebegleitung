@@ -14,8 +14,8 @@
  * fehlt ein Bild, wird Alex genommen). Welche Figur zu einer Reise gehört, entscheidet die App (`figurFuer`).
  * Bilder: mit Codex erzeugt, Originale und Prompts in einem privaten Repo des Autors; hier WebP-Ableitungen.
  */
-import type { ComponentChildren } from 'preact';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { createContext, type ComponentChildren } from 'preact';
+import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { progress } from '../../core/progress.ts';
 import { carProgress, isCarJourney } from '../../core/car.ts';
 import type { Journey, Leg } from '../../core/types.ts';
@@ -531,9 +531,16 @@ export function MitSzene({ data, scope, demoErlaubt = false, klasse = '', lang =
   const [demo, setDemo] = useState<number | null>(null);
   const szenen = useMemo(() => demoSzenen(), []);
   const n = szenen.length;
+  // schmal (iPhone, iPad hochkant, ab 0.21.0): Szene unter der Reise – die Ansichten setzen dafür <SzeneUnten /> ein
+  const platz = useMemo<SzenePlatzWert | null>(
+    () => (breit ? null : { data, scope, lang, figurFuer, saison, bilder, dachOffen, demoErlaubt }),
+    [breit, data, scope, lang, figurFuer, saison, bilder, dachOffen, demoErlaubt],
+  );
   return (
     <div class={`${klasse}${breit ? ' rs-split' : ''}`} ref={ref}>
-      <div class="rs-links">{children}</div>
+      <div class="rs-links">
+        <SzenePlatz.Provider value={platz}>{children}</SzenePlatz.Provider>
+      </div>
       {breit && (
         <div class="rs-szene">
           <TravelScene data={data} scope={scope} demo={demo === null ? null : szenen[demo]} lang={lang} figurFuer={figurFuer} saison={saison} bilder={bilder} dachOffen={dachOffen} />
@@ -561,6 +568,136 @@ export function MitSzene({ data, scope, demoErlaubt = false, klasse = '', lang =
               </>
             ))}
         </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- Szene unter der Reise (schmal: iPhone, iPad hochkant; ab 0.21.0) ----------
+
+interface SzenePlatzWert extends Omit<TravelSceneProps, 'demo'> {
+  demoErlaubt?: boolean;
+}
+
+/** von MitSzene gesetzt, wenn die Fläche zu schmal für die Szene rechts ist; sonst null (dann zeigt SzeneUnten nichts) */
+const SzenePlatz = createContext<SzenePlatzWert | null>(null);
+
+const AUS_KEY = 'rs-mobil-aus';
+
+/** ausgeblendet? (je Gerät gemerkt; ohne Wahl im Datensparmodus ausgeblendet) */
+function useAusgeblendet(): [boolean, (aus: boolean) => void] {
+  const [aus, setAus] = useState(() => {
+    try {
+      const v = localStorage.getItem(AUS_KEY);
+      if (v !== null) return v === '1';
+    } catch {
+      /* privat */
+    }
+    return Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData);
+  });
+  return [
+    aus,
+    (a) => {
+      setAus(a);
+      try {
+        localStorage.setItem(AUS_KEY, a ? '1' : '0');
+      } catch {
+        /* privat */
+      }
+    },
+  ];
+}
+
+/** erst rendern (und Bilder laden), wenn der Platz in die Nähe des sichtbaren Bereichs kommt */
+function useNahe(el: HTMLElement | null) {
+  const [nahe, setNahe] = useState(false);
+  useEffect(() => {
+    if (!el || nahe) return;
+    if (typeof IntersectionObserver === 'undefined') return setNahe(true);
+    const io = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && setNahe(true), { rootMargin: '400px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [el, nahe]);
+  return nahe;
+}
+
+/**
+ * Reiseszene unter der Reise (Ausschnitt 4:3, volle Breite), nur innerhalb von MitSzene und nur, wenn die Fläche schmal ist.
+ * Nur bei einer Szene außer Depot (laufende oder bald startende Reise); ausblendbar; lädt erst beim Hinscrollen.
+ */
+export function SzeneUnten() {
+  const p = useContext(SzenePlatz);
+  const [aus, setAus] = useAusgeblendet();
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const nahe = useNahe(el);
+  const [demo, setDemo] = useState<number | null>(null);
+  const szenen = useMemo(() => demoSzenen(), []);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  const i = useMemo(() => i18n(p?.lang ?? 'de'), [p?.lang]);
+  if (!p) return null;
+  const t = i.t;
+  const aktiv = demo !== null || !!waehleReise(p.data, p.scope, now);
+  if (!aktiv && !p.demoErlaubt) return null;
+  const n = szenen.length;
+  return (
+    <div class="rs-unter" ref={setEl}>
+      {aus ? (
+        <div class="rs-unter-zu">
+          <span>{t('rsHidden')}</span>
+          <button type="button" onClick={() => setAus(false)}>
+            {t('rsShow')}
+          </button>
+        </div>
+      ) : (
+        <>
+          <div class="rs-unter-kopf">
+            <span>{t('rsTitle')}</span>
+            {p.demoErlaubt &&
+              (demo === null ? (
+                <button type="button" onClick={() => setDemo(0)}>
+                  {t('rsDemo')}
+                </button>
+              ) : (
+                <>
+                  <button type="button" aria-label={t('rsDemoPrev')} onClick={() => setDemo((demo + n - 1) % n)}>
+                    ‹
+                  </button>
+                  <span class="rs-unter-pos">{t('rsDemoPos', { n: demo + 1, all: n })}</span>
+                  <button type="button" aria-label={t('rsDemoNext')} onClick={() => setDemo((demo + 1) % n)}>
+                    ›
+                  </button>
+                  <button type="button" aria-label={t('rsDemoStop')} onClick={() => setDemo(null)}>
+                    ✕
+                  </button>
+                </>
+              ))}
+            {aktiv && (
+              <button type="button" onClick={() => setAus(true)}>
+                {t('rsHide')}
+              </button>
+            )}
+          </div>
+          {aktiv && (
+            <div class="rs-szene rs-mobil">
+              {nahe && (
+                <TravelScene
+                  data={p.data}
+                  scope={p.scope}
+                  demo={demo === null ? null : szenen[demo]}
+                  lang={p.lang}
+                  figurFuer={p.figurFuer}
+                  saison={p.saison}
+                  bilder={p.bilder}
+                  dachOffen={p.dachOffen}
+                />
+              )}
+            </div>
+          )}
+        </>
       )}
     </div>
   );

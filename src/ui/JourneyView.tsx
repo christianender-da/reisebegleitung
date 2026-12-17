@@ -45,6 +45,7 @@ import { prepareAvatar, preparePhoto } from './avatar.ts';
 import { MissedIcon, VehicleIcon, WalkerIcon, walkPace } from './icons.tsx';
 import { i18n, trackText, type I18n, type Key, type Lang } from './i18n.ts';
 import { positionText } from './vehicleText.ts';
+import { SzeneUnten } from './szene/szene.tsx';
 
 /** avatar: Adresse des Fotos (falls vorhanden) */
 /** compact: reduzierte Ansicht (ohne Zugnummern und Zwischenhalte) – nur in der geteilten Ansicht umschaltbar */
@@ -450,6 +451,7 @@ export function JourneyView({ api, canEdit, lang = 'de', refreshMs = 60_000, sha
             {data?.trips.map((tr) => (
               <TripCard trip={tr} canEdit={canEdit} onChanged={load} onReplan={(from, to) => setCreating({ from, to })} key={tr.id} />
             ))}
+            <SzeneUnten />
             {viewing.length > 0 && ownActive && <ViewingSection items={viewing} api={api} nerd={nerd} collapsible />}
             {data && failed && <p class="rb-muted rb-small">{i.t('unavailable')}</p>}
             <div class="rb-row">
@@ -1525,6 +1527,7 @@ export function SharedView({ dataUrl, avatarUrl, lang = 'de', liteUrl, refreshMs
           <>
             <ViewSwitch compact={compact} onChange={choose} />
             <TripCard trip={data.trip} canEdit={false} onChanged={load} onReplan={() => {}} />
+            <SzeneUnten />
             <p class="rb-muted rb-small">
               {[data.sharedBy ? i.t('sharedBy', { name: data.sharedBy }) : '', i.t('linkValidUntil', { time: `${i.day(data.expiresAt)} ${i.time(data.expiresAt)}` })]
                 .filter(Boolean)
@@ -1769,6 +1772,7 @@ export function ViewingView({ api, lang = 'de', refreshMs = 60_000, extraSources
         {!items && <p class="rb-muted">{failed ? i.t('unavailable') : i.t('loading')}</p>}
         {items && items.length === 0 && <p class="rb-shared-msg">{i.t('viewingNone')}</p>}
         {items && items.length > 0 && <ViewingSection items={items} api={api} nerd={nerd} />}
+        {items && items.length > 0 && <SzeneUnten />}
         <div class="rb-row">
           <span class="rb-spacer" />
           {hasVehicle && !!items?.length && <NerdToggle on={nerd} onChange={setNerd} />}
