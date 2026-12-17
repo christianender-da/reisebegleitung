@@ -1653,13 +1653,46 @@
   margin: 4px 0 2px;
 }
 
-.rb-carline {
-  display: block;
-  width: 100%;
-  max-height: 190px;
+.rb-carmap {
+  position: relative;
+  overflow: hidden;
   margin: 6px 0 8px;
   border-radius: 10px;
+  border: 1px solid var(--rb-line);
+  background: #e8e6df;
+}
+
+.rb-carmap-ohne {
   background: var(--rb-bg);
+}
+
+.rb-carmap img {
+  position: absolute;
+  width: 256px;
+  height: 256px;
+  max-width: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.rb-carline {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.rb-carmap-osm {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  padding: 1px 5px;
+  border-top-left-radius: 6px;
+  background: rgba(255, 255, 255, 0.8);
+  color: #333;
+  font-size: 0.68rem;
+  text-decoration: none;
 }
 
 .rb-carline polyline {
@@ -1669,8 +1702,8 @@
 }
 
 .rb-carline-rest {
-  stroke: var(--rb-muted);
-  stroke-opacity: 0.45;
+  /* feste Farbe statt Deckkraft: überlappende Punkte der Linie wurden sonst dunkler */
+  stroke: #8a929c;
   stroke-width: 4;
 }
 

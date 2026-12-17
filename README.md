@@ -176,8 +176,9 @@ Bilder (WebP, ~5 MB) mit Codex erzeugt, Originale und Prompts in einem privaten 
 `directModes=CAR`, ohne ÖPNV-Suche, ohne Verkehrslage); gespeichert als Reise mit einem Abschnitt `mode: 'car'` (Linie in
 `shape`, Länge in `distanceM`, Zustand in `journey.car`). Kein Live-Abgleich: Position und Ankunft rechnet `carProgress()` aus
 Abfahrt, Fahrzeit und Pausen. Knöpfe (`POST /trips/<id>/car`, `{ action }`): `start` (Losgefahren), `pause`/`resume`,
-`roof-open`/`roof-closed`/`roof-auto` (Schalter „Dach“ nur mit `<JourneyView cabrio />`). Die Strecke erscheint als Linie ohne
-Kartenhintergrund mit der geschätzten Position. Reiseszene: schläft (bis 12 h vorher), beladen (letzte 10 min), Fahrt (Band
+`roof-open`/`roof-closed`/`roof-auto` (Schalter „Dach“ nur mit `<JourneyView cabrio />`). Die Strecke erscheint ab 0.20.0 auf einer
+Karte (statische OpenStreetMap-Kacheln, `<JourneyView tiles="…{z}/{x}/{y}…" />`, `tiles={null}` = nur Linie; die App muss den
+Kachelserver in `img-src` erlauben, Standard `https://tile.openstreetmap.org`) mit der geschätzten Position. Reiseszene: schläft (bis 12 h vorher), beladen (letzte 10 min), Fahrt (Band
 Autobahn), Stau, Pause, entladen (15 min nach Ankunft); Alex im neutralen Auto, eigene Figur über `bilder`
 (`auto-<zustand>-eigene-<saison>`, Fahrt/Stau `auto-fahrt-eigene-offen|zu`), Dach ohne Angabe nach `dachOffen` bzw. Saison.
 
