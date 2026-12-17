@@ -1864,51 +1864,95 @@
   transform: scaleX(-1);
 }
 
-/* Heckscheibe bzw. Blick nach hinten (Auto offen, Bus): Landschaft wird kleiner und entfernt sich – zwei Kopien überblendet */
+/* Heckscheibe bzw. Blick nach hinten (Auto, Bus; ab 0.22.1): Rückblick-Bild steht (Himmel, Horizont, Ferne),
+   darunter eine perspektivische Fahrbahn, die gleichmäßig zum Horizont wegläuft – wie beim Blick zurück aus dem fahrenden Auto */
 .rs-heck {
   position: absolute;
   overflow: hidden;
-  /* weiche Ränder zu den Seitenscheiben (sonst sieht man beim offenen Dach einen Kasten) */
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 22%, #000 78%, transparent);
-  mask-image: linear-gradient(to right, transparent, #000 22%, #000 78%, transparent);
 }
 
-.rs-heck img {
+.rs-heck > img {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  /* Fluchtpunkt des Rückblick-Bildes (--rs-fp, aus szene.tsx) */
   object-position: 50% var(--rs-fp, 45%);
-  transform-origin: 50% var(--rs-fp, 45%);
-  animation: rs-heck 7s linear infinite;
 }
 
-.rs-heck img + img {
-  animation-delay: -3.5s;
+/* Raum unterhalb des Horizonts; Fluchtpunkt in der Mitte am Horizont (Maße relativ zur Szene, abgestimmt 2026-12-17) */
+.rs-strasse-raum {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--rs-fp, 45%);
+  bottom: 0;
+  overflow: hidden;
+  perspective: 66cqw;
+  perspective-origin: 50% 0;
 }
 
-@keyframes rs-heck {
-  0% {
-    transform: scale(1.45);
-    opacity: 0;
+/* Dunst am Horizont, damit Bild und Fahrbahn ineinander übergehen */
+.rs-strasse-raum::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, rgba(214, 224, 232, 0.85), rgba(214, 224, 232, 0) 18%);
+  pointer-events: none;
+}
+
+/* Fahrbahn als Ebene: Strich 8 cqw, Periode 23 cqw (echt: 6 m Strich + 12 m Lücke = 18 m, bei 120 km/h ≈ 0,55 s) */
+.rs-strasse {
+  --rs-gras: #7ea35a;
+  --rs-asphalt: #5c6067;
+  --rs-linie: #f1f1ee;
+  --rs-q: 23cqw;
+  position: absolute;
+  left: calc(50% - 58cqw);
+  width: 116cqw;
+  top: 0;
+  height: 1500cqw;
+  transform-origin: 50% 0;
+  transform: rotateX(84deg);
+  background:
+    /* Leitlinie in der Mitte, gestrichelt */
+    repeating-linear-gradient(to bottom, var(--rs-linie) 0 8cqw, transparent 8cqw var(--rs-q)) 50% 0 / 1.2% var(--rs-q) repeat-y,
+    /* durchgezogene Randlinien */
+    linear-gradient(to right, transparent 40.4%, var(--rs-linie) 40.4% 41%, transparent 41% 59%, var(--rs-linie) 59% 59.6%, transparent 59.6%),
+    /* Streifen nur im Gras (links, rechts) – zeigen die Bewegung am Rand */
+    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.1) 0 7cqw, transparent 7cqw var(--rs-q)) 0 0 / 39.6% var(--rs-q) repeat-y,
+    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.1) 0 7cqw, transparent 7cqw var(--rs-q)) 100% 0 / 39.6% var(--rs-q) repeat-y,
+    /* Fahrbahn und Grünstreifen bzw. Gehweg */
+    linear-gradient(to right, var(--rs-gras) 39.6%, #8b8e93 39.6% 40.2%, var(--rs-asphalt) 40.2% 59.8%, #8b8e93 59.8% 60.4%, var(--rs-gras) 60.4%);
+  animation: rs-strasse 0.55s linear infinite;
+}
+
+/* Stadt: Gehwege statt Gras */
+.rs-strasse-stadt {
+  --rs-gras: #b9b4aa;
+}
+
+.rs-strasse-winter {
+  --rs-gras: #b9c2b3;
+}
+
+.rs-strasse-stadt.rs-strasse-winter {
+  --rs-gras: #bdbab4;
+}
+
+/* weg vom Betrachter = zum Horizont: Inhalt läuft auf der Ebene nach oben (eine Periode) */
+@keyframes rs-strasse {
+  from {
+    background-position: 50% 0, 0 0, 0 0, 100% 0, 0 0;
   }
-  25% {
-    opacity: 1;
-  }
-  75% {
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 0;
+  to {
+    background-position: 50% calc(-1 * var(--rs-q)), 0 0, 0 calc(-1 * var(--rs-q)), 100% calc(-1 * var(--rs-q)), 0 0;
   }
 }
 
 /* steht (vor der Abfahrt, am Zwischenhalt): nichts bewegt sich */
 .rs-steht .rs-band,
-.rs-steht .rs-heck img,
+.rs-steht .rs-strasse,
 .rs-steht .rs-ruetteln {
   animation-play-state: paused;
 }
@@ -2165,7 +2209,7 @@
 @media (prefers-reduced-motion: reduce) {
   .rs-ruetteln,
   .rs-band,
-  .rs-heck img,
+  .rs-strasse,
   .rs-anzeige span,
   .rs-dampf,
   .rs-blitz,
