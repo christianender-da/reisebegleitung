@@ -65,7 +65,11 @@ app.use('*', async (c, next) => {
   // Antworten aus ASSETS sind unveränderlich → kopieren
   c.res = new Response(c.res.body, c.res);
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!c.res.headers.has(k)) c.res.headers.set(k, v);
-  if (new URL(c.req.url).pathname.startsWith('/api/')) c.res.headers.set('Cache-Control', 'no-store');
+  if (new URL(c.req.url).pathname.startsWith('/api/')) {
+    c.res.headers.set('Cache-Control', 'no-store');
+    // ab 0.21.1: offene Seiten laden bei neuer Version neu (src/ui/version.ts)
+    c.res.headers.set('X-App-Version', VERSION);
+  }
 });
 
 let service: JourneyService | null = null;

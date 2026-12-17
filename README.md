@@ -185,6 +185,9 @@ Kachelserver in `img-src` erlauben, Standard `https://tile.openstreetmap.org`) m
 Autobahn), Stau, Pause, entladen (15 min nach Ankunft); Alex im neutralen Auto, eigene Figur über `bilder`
 (`auto-<zustand>-eigene-<saison>`, Fahrt/Stau `auto-fahrt-eigene-offen|zu`), Dach ohne Angabe nach `dachOffen` bzw. Saison.
 
+**Neue Version** (ab 0.21.1): Die App schickt `X-App-Version` in jeder API-Antwort; `createJourneyApi(base, { onVersion: bleibAktuell(VERSION) })`
+lädt offene Seiten bei abweichender Version neu, sobald sie sichtbar sind und niemand etwas eingibt (keine zusätzlichen Anfragen).
+
 Eigene Darstellung der App (z. B. eine Illustration neben der Reise): `<JourneyView onData={(d) => …} />` liefert nach jedem
 Laden `{ trips, viewing }` (Typ `JourneyData`) – ohne zusätzliche Abrufe. Ebenso `<ViewingView onData={…} />` (ab 0.17.0, `trips` leer)
 und `<SharedView onData={(d) => …} />` (Typ `SharedData`: die Antwort des Teilen-Links samt eventueller Zusatzfelder der App). Geteilte Reisen (`ViewingTrip`) tragen `scope`, den

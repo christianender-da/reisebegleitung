@@ -53,12 +53,64 @@ export const GRUPPEN: Record<Fahrzeug, string[]> = {
 };
 
 /** Lage der Anzeige „Nächster Halt“ und des Bands hinter den Fenstern (Prozent des Bildes 1024 × 1536) */
-const FZ: Record<Fahrzeug, { anzeige: [number, number, number, number]; band: [number, number]; draussen: 'land' | 'stadt'; tempo: number }> = {
-  fernverkehr: { anzeige: [40, 14.8, 43.9, 4.1], band: [17, 45], draussen: 'land', tempo: 40 },
-  nahverkehr: { anzeige: [43, 26.4, 24.4, 5.5], band: [10, 52], draussen: 'land', tempo: 60 },
-  tram: { anzeige: [33.2, 15.6, 44.4, 5.9], band: [13, 53], draussen: 'stadt', tempo: 90 },
-  bus: { anzeige: [31.7, 14.6, 42.7, 9.8], band: [6, 50], draussen: 'stadt', tempo: 75 },
+const FZ: Record<Fahrzeug, { anzeige: [number, number, number, number]; band: [number, number]; draussen: 'land' | 'stadt'; tempo: number; fenster: Fenster }> = {
+  fernverkehr: { anzeige: [40, 14.8, 43.9, 4.1], band: [17, 45], draussen: 'land', tempo: 40, fenster: { links: 50 } },
+  nahverkehr: { anzeige: [43, 26.4, 24.4, 5.5], band: [10, 52], draussen: 'land', tempo: 60, fenster: { links: 50, rechts: 50 } },
+  tram: { anzeige: [33.2, 15.6, 44.4, 5.9], band: [13, 53], draussen: 'stadt', tempo: 90, fenster: { links: 50, rechts: 50 } },
+  bus: { anzeige: [31.7, 14.6, 42.7, 9.8], band: [6, 50], draussen: 'stadt', tempo: 75, fenster: { links: 37, rechts: 65, hinten: [37, 65, 28, 46] } },
 };
+
+/**
+ * Wo die Fenster liegen (Prozent der Bildbreite/-höhe, vermessen an den grünen Scheiben 2026-12-17): links bis x %, rechts ab x %,
+ * hinten [x0, x1, y0, y1]. Wir sitzen der Figur gegenüber, sie (und bei Auto der Fahrer) fährt auf uns zu – draußen läuft die
+ * Landschaft also in allen Scheiben von vorn nach hinten in die Tiefe: links vom linken Rand zur Mitte, rechts gespiegelt,
+ * hinten wird sie kleiner (Wunsch Christian 2026-12-17: „so wie in der Realität“).
+ */
+interface Fenster {
+  links: number;
+  rechts?: number;
+  hinten?: [number, number, number, number];
+}
+
+/** Landschaft hinter den Scheiben, je Fensterbereich in die Tiefe laufend (Bahn, Tram, Bus, Auto) */
+function Draussen({ src, heck, fp = 45, band: [top, hoehe], tempo, fenster }: { src: string | undefined; heck?: string; fp?: number; band: [number, number]; tempo: number; fenster: Fenster }) {
+  const ursprung = `50% ${top + hoehe / 2}%`;
+  const ebene = (
+    <div class="rs-band" style={{ top: `${top}%`, height: `${hoehe}%`, animationDuration: `${tempo}s` }}>
+      <img src={src} alt="" />
+      <img src={src} alt="" />
+    </div>
+  );
+  return (
+    <div class="rs-draussen">
+      {fenster.hinten && (
+        <div
+          class="rs-heck"
+          style={{
+            left: `${fenster.hinten[0]}%`,
+            width: `${fenster.hinten[1] - fenster.hinten[0]}%`,
+            top: `${fenster.hinten[2]}%`,
+            height: `${fenster.hinten[3] - fenster.hinten[2]}%`,
+            // Fluchtpunkt des Rückblick-Bildes (Höhe in Prozent): dort setzt das Zusammenziehen an
+            '--rs-fp': `${heck ? fp : 45}%`,
+          }}
+        >
+          <img src={heck ?? src} alt="" />
+          <img src={heck ?? src} alt="" />
+        </div>
+      )}
+      <div class="rs-seite" style={{ perspectiveOrigin: ursprung, '--rs-bis': `${fenster.links}%` }}>
+        {ebene}
+      </div>
+      {fenster.rechts !== undefined && (
+        // gespiegelt: im eigenen Koordinatensystem ist das der linke Teil
+        <div class="rs-seite rs-seite-rechts" style={{ perspectiveOrigin: ursprung, '--rs-bis': `${100 - fenster.rechts}%` }}>
+          {ebene}
+        </div>
+      )}
+    </div>
+  );
+}
 
 /**
  * Wo gewartet wird bzw. wohin der Fußweg führt : nach dem Verkehrsmittel der nächsten Fahrt –
@@ -99,8 +151,11 @@ export type Dach = 'offen' | 'zu';
 const AUTO_SCHLAEFT_H = 12;
 const AUTO_BELADEN_MIN = 10;
 const AUTO_ENTLADEN_MIN = 15;
-/** Band hinter Scheiben und (offen) Himmel: oberer Teil des Bildes, flach (Prozent von 1536) */
-const AUTO_BAND: [number, number] = [0, 46];
+/** Auto: Fenster vermessen (206 CC zu/offen, Alex' Kompaktwagen fast gleich): Seitenscheiben 0–13 % und 87–100 %, Heckscheibe 31–65 % */
+const AUTO_FENSTER: Record<'zu' | 'offen', { band: [number, number]; fenster: Fenster }> = {
+  zu: { band: [16, 32], fenster: { links: 30, rechts: 70, hinten: [30, 70, 26, 42] } },
+  offen: { band: [2, 46], fenster: { links: 30, rechts: 70, hinten: [22, 78, 0, 46] } },
+};
 
 function autoSzene(j: Journey, now: number): Szene {
   const p = carProgress(j, now);
@@ -369,7 +424,10 @@ export function TravelScene({ data, scope, demo, lang = 'de', figurFuer, saison:
   const fmtTime = i.time;
   const bild = (name: string) => holeBild(name, bilder);
   // Landschaft hinter den Fenstern: im Winter das Winterband (ab 0.20.0), fehlt es → Sommerband
-  const band = (name: string) => (saisonVorgabe ?? saisonNachMonat()) === 'winter' ? (bild(`band-${name}-winter`) ?? bild(`band-${name}`)) : bild(`band-${name}`);
+  const mitSaison = (name: string) => ((saisonVorgabe ?? saisonNachMonat()) === 'winter' ? (bild(`${name}-winter`) ?? bild(name)) : bild(name));
+  const band = (name: string) => mitSaison(`band-${name}`);
+  // Rückblick durch die Heckscheibe (ab 0.21.1): Straße in Zentralperspektive, zieht sich zum Fluchtpunkt zusammen
+  const heck = (name: string) => mitSaison(`heck-${name}`);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 30_000);
@@ -405,12 +463,13 @@ export function TravelScene({ data, scope, demo, lang = 'de', figurFuer, saison:
     return mitText(
       <div class={`rs-stage rs-auto${z === 'stau' ? ' rs-steht' : ''}`} role="img" aria-label={text}>
         {innen && (
-          <div class="rs-draussen rs-draussen-flach">
-            <div class="rs-band rs-band-flach" style={{ top: `${AUTO_BAND[0]}%`, height: `${AUTO_BAND[1]}%`, animationDuration: '45s' }}>
-              <img src={band(z === 'stau' ? 'stau' : 'autobahn')} alt="" />
-              <img src={band(z === 'stau' ? 'stau' : 'autobahn')} alt="" />
-            </div>
-          </div>
+          <Draussen
+            src={band(z === 'stau' ? 'stau' : 'autobahn')}
+            heck={heck(z === 'stau' ? 'stau' : 'autobahn')}
+            fp={36}
+            tempo={30}
+            {...AUTO_FENSTER[eigene && dach === 'offen' ? 'offen' : 'zu']}
+          />
         )}
         <div class={innen ? 'rs-ruetteln' : z === 'schlaeft' ? 'rs-atmen rs-ebene' : 'rs-ebene'}>
           <img class="rs-ebene" src={src} alt="" />
@@ -467,13 +526,8 @@ export function TravelScene({ data, scope, demo, lang = 'de', figurFuer, saison:
   const c = FZ[szene.fz];
   return (
     <div class={`rs-stage rs-${szene.fz}${szene.faehrt ? '' : ' rs-steht'}`} role="img" aria-label={t('rsRide')}>
-      {/* draußen: Fläche in der Ebene des Seitenfensters (perspektivisch in die Tiefe), Landschaft kommt aus der Tiefe auf uns zu */}
-      <div class="rs-draussen" style={{ perspectiveOrigin: `50% ${c.band[0] + c.band[1] / 2}%` }}>
-        <div class="rs-band" style={{ top: `${c.band[0]}%`, height: `${c.band[1]}%`, animationDuration: `${c.tempo}s` }}>
-          <img src={band(c.draussen)} alt="" />
-          <img src={band(c.draussen)} alt="" />
-        </div>
-      </div>
+      {/* draußen: je Fensterbereich perspektivisch von vorn nach hinten in die Tiefe */}
+      <Draussen src={band(c.draussen)} heck={c.fenster.hinten ? heck(c.draussen === 'stadt' ? 'stadt' : 'autobahn') : undefined} fp={c.draussen === 'stadt' ? 47 : 36} band={c.band} tempo={c.tempo} fenster={c.fenster} />
       {szene.fz === 'tram' && szene.faehrt && <div class="rs-blitz" />}
       <div class="rs-ruetteln">
         <img class="rs-ebene" src={bild(`${szene.fz}-${figur}`)} alt="" />

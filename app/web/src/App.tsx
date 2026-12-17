@@ -1,7 +1,8 @@
 /** Eigenständige App: Anmeldung mit Passkey, danach die Reisebegleitung */
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
-import { createJourneyApi, JourneyView, MitSzene, type JourneyData, type Lang } from '../../../src/ui/index.ts';
+import { bleibAktuell, createJourneyApi, JourneyView, MitSzene, type JourneyData, type Lang } from '../../../src/ui/index.ts';
+import { VERSION } from '../../src/config.ts';
 import { eigeneBilder } from './figur.ts';
 
 const lang: Lang = navigator.language?.toLowerCase().startsWith('de') ? 'de' : 'en';
@@ -190,7 +191,7 @@ function Login({ status, onDone }: { status: Status; onDone: (recoveryCode: stri
 }
 
 function Main({ status, onLoggedOut }: { status: Status; onLoggedOut: () => void }) {
-  const api = useMemo(() => createJourneyApi('/api/journey', { onUnauthorized: onLoggedOut }), [onLoggedOut]);
+  const api = useMemo(() => createJourneyApi('/api/journey', { onUnauthorized: onLoggedOut, onVersion: bleibAktuell(VERSION) }), [onLoggedOut]);
   const [note, setNote] = useState('');
   // Reiseszene rechts (ab 0.18.0): eigene Figur, wenn der Betreiber Bilder unter /eigene-figur/ bereitstellt, sonst neutral
   const [data, setData] = useState<JourneyData | null>(null);

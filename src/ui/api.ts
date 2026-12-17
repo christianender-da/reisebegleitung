@@ -87,6 +87,8 @@ export interface CarPlanParams {
 export interface ApiOptions {
   /** z. B. Login-Seite zeigen */
   onUnauthorized?: () => void;
+  /** Version des Servers aus dem Kopf `X-App-Version` (ab 0.21.1), z. B. `bleibAktuell(VERSION)` */
+  onVersion?: (v: string) => void;
 }
 
 export function createJourneyApi(base: string, opts: ApiOptions = {}): JourneyApi {
@@ -98,6 +100,8 @@ export function createJourneyApi(base: string, opts: ApiOptions = {}): JourneyAp
       body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
       credentials: 'same-origin',
     });
+    const v = res.headers.get('X-App-Version');
+    if (v) opts.onVersion?.(v);
     let data: unknown = null;
     try {
       data = await res.json();
