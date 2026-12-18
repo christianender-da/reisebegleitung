@@ -8,7 +8,8 @@
  * - Fußweg und Warten nach dem Verkehrsmittel der nächsten Fahrt: Zug → Bahnhof/Bahnsteig, Tram/U-Bahn → Tram-Haltestelle,
  *   Bus/Fernbus → Bushaltestelle; mit Wartenden aus dem Figurenkatalog
  * - unterwegs: Fernverkehr, Nahverkehr, Straßenbahn, Bus – mit Mitreisenden, Landschaft/Stadt hinter den Fenstern
- * - Auto (ab 0.19.0): schläft (bis zur Abfahrt, ab 0.21.2 ohne Zeitgrenze), beladen (letzte 10 min), Fahrt (Band Autobahn), Stau, Pause, entladen
+ * - keine Reise angelegt (ab 0.23.2): Depot mit Zügen, Tram, Bus und dem schlafenden Auto (eigenes bzw. Alex')
+ * - Auto (ab 0.19.0): schläft (bis zur Abfahrt, ab 0.21.2 ohne Zeitgrenze; nach dem Entladen wieder, solange die Reise in der Liste steht), beladen (letzte 10 min), Fahrt (Band Autobahn), Stau, Pause, entladen
  *   (bis 15 min nach Ankunft); eigene Figur im Auto der App (Fahrt/Stau nach Dach offen/zu), Alex im neutralen Auto
  * Figur: „neutral“ (Alex, Bilder im Paket) oder „eigene“ (Bilder der einbindenden App über `bilder`, Schlüssel mit `-eigene-`;
  * fehlt ein Bild, wird Alex genommen). Welche Figur zu einer Reise gehört, entscheidet die App (`figurFuer`).
@@ -197,7 +198,8 @@ function autoSzene(j: Journey, now: number): Szene {
   if (p.phase === 'paused') return { art: 'auto', zustand: 'pause', zeit: p.pausedSince!, km, dach };
   if (p.phase === 'riding') return { art: 'auto', zustand: 'fahrt', zeit: p.arriveAt, min: bis(p.arriveAt), km, dach };
   if (now < ms(p.arriveAt) + AUTO_ENTLADEN_MIN * 60_000) return { art: 'auto', zustand: 'entladen', zeit: p.arriveAt, dach };
-  return { art: 'depot' };
+  // danach schläft das Auto (statt Depot), solange die Reise in der Liste steht (Wunsch Christian 2026-12-18)
+  return { art: 'auto', zustand: 'schlaeft', zeit: '' };
 }
 
 export function fahrzeug(mode: Leg['mode']): Fahrzeug {
@@ -358,27 +360,6 @@ function useFigur(scope: string | null, figurFuer?: (scope: string) => Figurart 
   return scope && figurFuer ? (figurCache.get(scope) ?? f) : 'neutral';
 }
 
-const ZULETZT_KEY = 'rs-zuletzt';
-
-/** zuletzt gezeigte Reiseart und Figur (localStorage) – nach einer Autofahrt schläft das Auto statt des Depots */
-function leseZuletzt(): { art: 'auto' | 'bahn'; figur: Figurart } | null {
-  try {
-    const v = JSON.parse(localStorage.getItem(ZULETZT_KEY) ?? 'null') as { art?: string; figur?: string } | null;
-    if (v && (v.art === 'auto' || v.art === 'bahn') && (v.figur === 'eigene' || v.figur === 'neutral')) return { art: v.art, figur: v.figur };
-  } catch {
-    /* privat */
-  }
-  return null;
-}
-
-function merkeZuletzt(v: { art: 'auto' | 'bahn'; figur: Figurart }) {
-  try {
-    localStorage.setItem(ZULETZT_KEY, JSON.stringify(v));
-  } catch {
-    /* privat */
-  }
-}
-
 /** Jahreszeit der Kleidung: von der App vorgegeben (z. B. nach Außentemperatur), sonst Juni–August Sommer */
 function saisonNachMonat(): Saison {
   const m = new Date().getMonth();
@@ -488,18 +469,15 @@ export function TravelScene({ data, scope, demo, lang = 'de', figurFuer, saison:
   }, []);
   const gewaehlt = useMemo(() => waehleReise(data, scope, now), [data, scope, now]);
   const szene0: Szene = demo ?? gewaehlt?.s ?? { art: 'depot' };
-  const figurArt0 = useFigur(demo ? scope : (gewaehlt?.k.scope ?? null), figurFuer);
-  // zuletzt gezeigte Reiseart merken (je Gerät): war es eine Autofahrt, schläft danach das Auto statt des Depots (2026-12-18)
-  useEffect(() => {
-    if (!demo && gewaehlt && figurArt0) merkeZuletzt({ art: szene0.art === 'auto' ? 'auto' : 'bahn', figur: figurArt0 });
-  }, [demo, gewaehlt, figurArt0, szene0.art]);
-  const zuletzt = szene0.art === 'depot' && !demo && data !== null ? leseZuletzt() : null;
-  const szene: Szene = zuletzt?.art === 'auto' ? { art: 'auto', zustand: 'schlaeft', zeit: '' } : szene0;
-  const figurArt: Figurart | null = zuletzt?.art === 'auto' ? zuletzt.figur : figurArt0;
+  // ohne Reise gehört die Szene zum eigenen Bereich (Figur des Bereichs für das kombinierte Depot mit Auto)
+  const figurArt = useFigur(demo ? scope : (gewaehlt?.k.scope ?? scope), figurFuer);
+  // keine Reise angelegt (weder eigene noch geteilte): Depot mit Zügen, Tram, Bus und dem Auto (Wunsch Christian 2026-12-18)
+  const keineReise = !demo && !!data && data.trips.length === 0 && data.viewing.length === 0;
+  const szene: Szene = szene0;
   const saison = saisonVorgabe ?? saisonNachMonat();
   const figur: Figur = `${figurArt === 'eigene' ? 'eigene' : 'alex'}-${saison}`;
   // Reisedaten noch nicht geladen bzw. Figur noch unbekannt: ruhige leere Fläche statt kurz Depot oder falschem Auto (2026-12-17)
-  if (!demo && (data === null || (szene.art !== 'depot' && figurArt === null))) return <div class="rs-stage rs-leer" aria-hidden="true" />;
+  if (!demo && (data === null || ((szene.art !== 'depot' || keineReise) && figurArt === null))) return <div class="rs-stage rs-leer" aria-hidden="true" />;
 
   if (szene.art === 'auto') {
     const eigene = figurArt === 'eigene';
@@ -553,11 +531,12 @@ export function TravelScene({ data, scope, demo, lang = 'de', figurFuer, saison:
   if (szene.art === 'depot')
     return mitText(
       <div class="rs-stage" role="img" aria-label={t('rsDepot')}>
-        <img class="rs-ebene rs-atmen" src={bild('depot')} alt="" />
+        <img class="rs-ebene rs-atmen" src={(keineReise && bild(`depot-${figurArt === 'eigene' ? 'eigene' : 'alex'}-mit-auto`)) || bild('depot')} alt="" />
         <Z x={22} y={48} d={0} />
         <Z x={44} y={49} d={1.1} />
         <Z x={62} y={43} d={2.2} />
         <Z x={86} y={48} d={0.6} />
+        {keineReise && <Z x={70} y={64} d={1.7} />}
       </div>,
       t('rsDepot'),
     );
