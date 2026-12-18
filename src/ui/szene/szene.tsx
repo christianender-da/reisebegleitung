@@ -333,22 +333,32 @@ export function waehleReise(d: JourneyData | null, scope: string, now = Date.now
   return null;
 }
 
-/** Figur je Bereich, für alle Szenen-Instanzen gemerkt (nach dem Remount nicht erst wieder „neutral“) */
-const figurCache = new Map<string, Figurart>();
+/**
+ * Figur je Bereich, für alle Szenen-Instanzen gemerkt (nach dem Remount nicht erst wieder „neutral“) – je Abfrage-Funktion:
+ * liefert die App eine neue Funktion (z. B. sobald ihre Bilder geladen sind), wird neu gefragt (Fehler 0.22.2–0.23.2: ein früher
+ * „neutral“-Wert blieb hängen, reise.christianender.com zeigte Alex statt der eigenen Figur).
+ */
+type FigurFrage = (scope: string) => Figurart | Promise<Figurart>;
+const figurCaches = new WeakMap<FigurFrage, Map<string, Figurart>>();
+function figurCache(f: FigurFrage): Map<string, Figurart> {
+  let c = figurCaches.get(f);
+  if (!c) figurCaches.set(f, (c = new Map()));
+  return c;
+}
 
 /** null = noch unbekannt (dann zeigt die Szene noch nichts statt kurz Alex bzw. das falsche Auto, 2026-12-17) */
 function useFigur(scope: string | null, figurFuer?: (scope: string) => Figurart | Promise<Figurart>): Figurart | null {
-  const sofort = !scope || !figurFuer ? 'neutral' : (figurCache.get(scope) ?? null);
+  const sofort = !scope || !figurFuer ? 'neutral' : (figurCache(figurFuer).get(scope) ?? null);
   const [f, setF] = useState<Figurart | null>(sofort);
   useEffect(() => {
     if (!scope || !figurFuer) return setF('neutral');
-    const c = figurCache.get(scope);
+    const c = figurCache(figurFuer).get(scope);
     if (c) return setF(c);
     setF(null);
     let alive = true;
     Promise.resolve(figurFuer(scope))
       .then((r) => {
-        figurCache.set(scope, r);
+        figurCache(figurFuer).set(scope, r);
         if (alive) setF(r);
       })
       .catch(() => alive && setF('neutral'));
@@ -357,7 +367,7 @@ function useFigur(scope: string | null, figurFuer?: (scope: string) => Figurart 
     };
   }, [scope, figurFuer]);
   // im selben Durchlauf schon richtig, wenn der Bereich wechselt und die Figur bekannt ist
-  return scope && figurFuer ? (figurCache.get(scope) ?? f) : 'neutral';
+  return scope && figurFuer ? (figurCache(figurFuer).get(scope) ?? f) : 'neutral';
 }
 
 /** Jahreszeit der Kleidung: von der App vorgegeben (z. B. nach Außentemperatur), sonst Juni–August Sommer */
