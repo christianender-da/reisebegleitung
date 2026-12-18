@@ -1683,6 +1683,21 @@
   height: 100%;
 }
 
+.rb-carmap-zoom {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  z-index: 1;
+  padding: 3px 9px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #222;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
 .rb-carmap-osm {
   position: absolute;
   right: 0;

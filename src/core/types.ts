@@ -82,6 +82,20 @@ export interface CarState {
   pauses: CarPause[];
   /** Dach (Cabrio): von Hand gestellt; fehlt = automatisch (z. B. nach Wetter in der einbindenden App) */
   roof?: 'open' | 'closed';
+  /** echte Position (ab 0.23.0): von der App beim Abruf angehängt (z. B. iPhone über Home Assistant), nicht gespeichert */
+  pos?: CarFix;
+}
+
+/** gemessene Position des Autos */
+export interface CarFix {
+  lat: number;
+  lon: number;
+  /** Zeitpunkt der Messung (ISO) */
+  at: string;
+  /** Geschwindigkeit in m/s, falls bekannt */
+  speed?: number;
+  /** Genauigkeit in Metern */
+  acc?: number;
 }
 
 export interface Journey {

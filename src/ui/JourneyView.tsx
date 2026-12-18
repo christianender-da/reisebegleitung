@@ -2537,25 +2537,36 @@ const merc = (p: [number, number], z: number): [number, number] => {
  * Kacheln kommen direkt vom Kachelserver (die App muss ihn in img-src erlauben); tiles = null → nur Linie.
  */
 function CarLine({ leg, fraction = 0, pos }: { leg: Leg; fraction?: number; pos?: [number, number] }) {
-  const { tiles = OSM_TILES } = useContext(Ctx);
+  const { tiles = OSM_TILES, i } = useContext(Ctx);
   const ref = useRef<HTMLDivElement>(null);
+  // unterwegs (Auto auf der Karte): Ausschnitt ~20 km um das Auto, sonst ganze Strecke (ab 0.23.0; Rückmeldung 2026-12-18:
+  // auf der ganzen Strecke rückt das Auto pro Aktualisierung weniger als ein Pixel – wirkte für Betrachter wie stehengeblieben)
+  const [ganz, setGanz] = useState(false);
+  const umgebung = !!pos && !ganz;
   const W = useBreite(ref);
   const H = 190;
   const pad = 18;
   const pts = leg.shape?.length ? leg.shape : [[leg.from.stop.lat ?? 0, leg.from.stop.lon ?? 0] as [number, number], [leg.to.stop.lat ?? 0, leg.to.stop.lon ?? 0] as [number, number]];
-  // größter Zoom, bei dem die ganze Strecke ins Feld passt
   let z = 14;
-  for (; z > 2; z--) {
-    const m = pts.map((p) => merc(p, z));
-    const xs = m.map((q) => q[0]);
-    const ys = m.map((q) => q[1]);
-    if (Math.max(...xs) - Math.min(...xs) <= W - 2 * pad && Math.max(...ys) - Math.min(...ys) <= H - 2 * pad) break;
+  if (umgebung) {
+    // Zoom, bei dem die Breite etwa 20 km zeigt (Meter je Pixel bei Web-Mercator: 156543 · cos(Breite) / 2^z)
+    const mpp = 20_000 / W;
+    z = Math.max(8, Math.min(14, Math.floor(Math.log2((156_543 * Math.cos((pos![0] * Math.PI) / 180)) / mpp))));
+  } else {
+    // größter Zoom, bei dem die ganze Strecke ins Feld passt
+    for (; z > 2; z--) {
+      const m = pts.map((p) => merc(p, z));
+      const xs = m.map((q) => q[0]);
+      const ys = m.map((q) => q[1]);
+      if (Math.max(...xs) - Math.min(...xs) <= W - 2 * pad && Math.max(...ys) - Math.min(...ys) <= H - 2 * pad) break;
+    }
   }
   const m = pts.map((p) => merc(p, z));
   const xs = m.map((q) => q[0]);
   const ys = m.map((q) => q[1]);
-  const left = (Math.min(...xs) + Math.max(...xs)) / 2 - W / 2;
-  const top = (Math.min(...ys) + Math.max(...ys)) / 2 - H / 2;
+  const mitte = umgebung ? merc(pos!, z) : [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+  const left = mitte[0] - W / 2;
+  const top = mitte[1] - H / 2;
   const all = m.map((q) => [q[0] - left, q[1] - top] as [number, number]);
   // gefahrener Teil nach Länge in der Zeichnung (genügt für die Anzeige)
   const seg = all.slice(1).map((p, n) => Math.hypot(p[0] - all[n][0], p[1] - all[n][1]));
@@ -2604,6 +2615,11 @@ function CarLine({ leg, fraction = 0, pos }: { leg: Leg; fraction?: number; pos?
           </g>
         )}
       </svg>
+      {pos && (
+        <button type="button" class="rb-carmap-zoom" onClick={() => setGanz(!ganz)}>
+          {i.t(ganz ? 'carMapNear' : 'carMapAll')}
+        </button>
+      )}
       {tiles && (
         <a class="rb-carmap-osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
           © OpenStreetMap
@@ -2650,7 +2666,7 @@ function CarStatus({ trip, canEdit, onChanged }: { trip: AnyTrip; canEdit: boole
         <strong>{zeile}</strong>
       </p>
       <p class="rb-muted rb-small">
-        {[p.totalM ? i.t('carDone', { done: km(p.doneM), total: km(p.totalM) }) : '', p.pauseMin > 0 ? i.t('carPauseSum', { n: p.pauseMin }) : '', p.phase !== 'arrived' ? i.t('carEstimated') : '']
+        {[p.totalM ? i.t('carDone', { done: km(p.doneM), total: km(p.totalM) }) : '', p.pauseMin > 0 ? i.t('carPauseSum', { n: p.pauseMin }) : '', p.phase === 'arrived' ? '' : p.liveAt ? i.t('carLiveAt', { time: i.time(p.liveAt) }) : i.t('carEstimated')]
           .filter(Boolean)
           .join(' · ')}
       </p>

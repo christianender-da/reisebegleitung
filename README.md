@@ -181,7 +181,7 @@ Bilder (WebP, ~5 MB) mit Codex erzeugt, Originale und Prompts in einem privaten 
 Abfahrt, Fahrzeit und Pausen. Knöpfe (`POST /trips/<id>/car`, `{ action }`): `start` (Losgefahren), `pause`/`resume`,
 `roof-open`/`roof-closed`/`roof-auto` (Schalter „Dach“ nur mit `<JourneyView cabrio />`). Die Strecke erscheint ab 0.20.0 auf einer
 Karte (statische OpenStreetMap-Kacheln, `<JourneyView tiles="…{z}/{x}/{y}…" />`, `tiles={null}` = nur Linie; die App muss den
-Kachelserver in `img-src` erlauben, Standard `https://tile.openstreetmap.org`) mit der geschätzten Position. Reiseszene: schläft (bis zur Abfahrt, statt Depot), beladen (letzte 10 min), Fahrt (Band
+Kachelserver in `img-src` erlauben, Standard `https://tile.openstreetmap.org`) mit der geschätzten Position. Reiseszene: schläft (bis zur Abfahrt und nach einer Autofahrt – je Gerät gemerkt –, statt Depot), beladen (letzte 10 min), Fahrt (Band
 Autobahn), Stau, Pause, entladen (15 min nach Ankunft); Alex im neutralen Auto, eigene Figur über `bilder`
 (`auto-<zustand>-eigene-<saison>`, Fahrt/Stau `auto-fahrt-eigene-offen|zu`), Dach ohne Angabe nach `dachOffen` bzw. Saison.
 
@@ -192,6 +192,13 @@ Autobahn), Stau, Pause, entladen (15 min nach Ankunft); Alex im neutralen Auto, 
 `viewer_events`, Migration 0006), jedes Ereignis genau einmal; was beim Teilen schon vorbei ist, steht in der `shared`-Nachricht.
 `tripEventMessage(e, 'de' | 'en')` liefert Titel und Text; ob und wie benachrichtigt wird, entscheidet die App (die eigenständige App
 nutzt es nicht). Testfahrten lösen die Ereignisse im Zeitraffer aus (ohne Abfragen).
+
+**Echte Position bei Autoreisen** (ab 0.23.0): `createJourneyService({ carPosition: async ({ owner, scope }) => ({ lat, lon, at, speed?, acc? }) | null })`
+– die App liefert die aktuelle Messung (z. B. iPhone über Home Assistant). Sie wird beim Abruf an laufende Autoreisen gehängt (eigene
+Ansicht, Teilen-Links, Betrachter, Ereignisse), nicht gespeichert. `carProgress()` legt sie auf die Route (bis 3 km Abstand, höchstens
+20 min alt), rechnet mit dem gemessenen Tempo weiter und bestimmt die Ankunft aus dem Rest der Strecke; steht das Auto nach der
+geplanten Abfahrt noch am Start (ohne „Losgefahren“), gilt die Reise als noch nicht losgefahren. Karte unterwegs: Ausschnitt ~20 km
+um das Auto, Knopf „Ganze Strecke“; Hinweis „Standort 12:08“ statt „geschätzt“.
 
 **Neue Version** (ab 0.21.1): Die App schickt `X-App-Version` in jeder API-Antwort; `createJourneyApi(base, { onVersion: bleibAktuell(VERSION) })`
 lädt offene Seiten bei abweichender Version neu, sobald sie sichtbar sind und niemand etwas eingibt (keine zusätzlichen Anfragen).

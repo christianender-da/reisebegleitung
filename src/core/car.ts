@@ -3,7 +3,7 @@
  * (directModes=CAR, ohne Verkehrslage). Die Position unterwegs wird aus der Zeit geschätzt: gefahrene Zeit (ohne Pausen)
  * geteilt durch die Fahrzeit → Anteil der Strecke → Punkt auf der Linie.
  */
-import type { CarState, Journey, Leg } from './types.ts';
+import type { CarFix, CarState, Journey, Leg } from './types.ts';
 
 export const isCarJourney = (j: Journey | undefined | null): boolean => !!j && j.legs.length === 1 && j.legs[0].mode === 'car';
 
@@ -29,6 +29,55 @@ export interface CarProgress {
   pauseMin: number;
   /** Fahrzeit ohne Pausen in Minuten */
   driveMin: number;
+  /** Position stammt aus einer echten Messung (ab 0.23.0): Zeitpunkt der Messung; fehlt = aus der Zeit geschätzt */
+  liveAt?: string;
+}
+
+/** echte Messung nur, wenn sie höchstens so alt ist und so nah an der Route liegt */
+export const CAR_FIX_MAX_AGE_MS = 20 * 60_000;
+export const CAR_FIX_MAX_OFF_ROUTE_M = 3000;
+/** am Ziel, wenn die Messung so nah dran ist */
+const CAR_ARRIVED_M = 300;
+/** zwischen zwei Messungen höchstens so schnell weiterrechnen (m/s, ≈ 160 km/h) */
+const CAR_MAX_SPEED = 45;
+
+/** nächster Punkt der Linie zu p: Anteil der Strecke (nach Länge) und Abstand in Metern */
+export function projectOnShape(shape: [number, number][], p: [number, number]): { fraction: number; offM: number } {
+  if (shape.length < 2) return { fraction: 0, offM: shape.length ? distM(shape[0], p) : Infinity };
+  // flache Näherung um p (Meter je Grad) – für die paar Kilometer um den Punkt genau genug
+  const kx = 111_320 * Math.cos((p[0] * Math.PI) / 180);
+  const ky = 110_540;
+  let total = 0;
+  const segs: number[] = [];
+  for (let i = 1; i < shape.length; i++) {
+    const d = distM(shape[i - 1], shape[i]);
+    segs.push(d);
+    total += d;
+  }
+  let best = { off: Infinity, along: 0 };
+  let before = 0;
+  for (let i = 1; i < shape.length; i++) {
+    const [ax, ay] = [(shape[i - 1][1] - p[1]) * kx, (shape[i - 1][0] - p[0]) * ky];
+    const [bx, by] = [(shape[i][1] - p[1]) * kx, (shape[i][0] - p[0]) * ky];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const l = dx * dx + dy * dy;
+    const t = l ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l)) : 0;
+    const off = Math.hypot(ax + t * dx, ay + t * dy);
+    if (off < best.off) best = { off, along: before + t * segs[i - 1] };
+    before += segs[i - 1];
+  }
+  return { fraction: total ? best.along / total : 0, offM: best.off };
+}
+
+/** Messung brauchbar? (frisch, nah an der Route) – liefert den Anteil auf der Route */
+function fixOnRoute(leg: Leg, fix: CarFix | undefined, now: number): { fraction: number; at: number; speed: number } | null {
+  if (!fix || !leg.shape || leg.shape.length < 2) return null;
+  const at = Date.parse(fix.at);
+  if (!Number.isFinite(at) || now - at > CAR_FIX_MAX_AGE_MS || at > now + 60_000) return null;
+  const { fraction, offM } = projectOnShape(leg.shape, [fix.lat, fix.lon]);
+  if (offM > CAR_FIX_MAX_OFF_ROUTE_M) return null;
+  return { fraction, at, speed: typeof fix.speed === 'number' && fix.speed > 0 ? Math.min(fix.speed, CAR_MAX_SPEED) : 0 };
 }
 
 const ms = (iso?: string) => (iso ? Date.parse(iso) : NaN);
@@ -161,10 +210,36 @@ export function carProgress(j: Journey, now = Date.now()): CarProgress {
     }
   }
   const drove = Math.min(driveMs, Math.max(0, now - start - pausedMs));
-  const fraction = clamp(drove / driveMs);
-  const arrive = openSince !== undefined ? now + (driveMs - drove) : start + driveMs + pausedMs;
-  const phase: CarProgress['phase'] = now < start ? 'before' : openSince !== undefined ? 'paused' : drove >= driveMs ? 'arrived' : 'riding';
+  let fraction = clamp(drove / driveMs);
+  let arrive = openSince !== undefined ? now + (driveMs - drove) : start + driveMs + pausedMs;
+  let phase: CarProgress['phase'] = now < start ? 'before' : openSince !== undefined ? 'paused' : drove >= driveMs ? 'arrived' : 'riding';
   const totalM = leg.distanceM ?? 0;
+  // echte Position (ab 0.23.0): ab 30 min vor der geplanten Abfahrt bzw. nach „Losgefahren“; zwischen zwei Messungen mit dem
+  // gemessenen Tempo auf der Route weiter; Ankunft = Rest der Strecke im Tempo der Routenplanung
+  let liveAt: string | undefined;
+  const fix = now >= planStart - 30 * 60_000 || car.startedAt ? fixOnRoute(leg, car.pos, now) : null;
+  if (fix && totalM) {
+    const amZiel = (1 - fix.fraction) * totalM < CAR_ARRIVED_M;
+    const amStart = fix.fraction * totalM < 500 && fix.speed < 2;
+    if (amZiel) {
+      fraction = 1;
+      phase = 'arrived';
+      arrive = Math.min(arrive, fix.at);
+    } else if (amStart && !car.startedAt) {
+      // steht noch am Start, „Losgefahren“ nicht gedrückt: noch nicht los – auch wenn die geplante Abfahrt vorbei ist
+      fraction = 0;
+      phase = 'before';
+      arrive = Math.max(now, start) + driveMs + pausedMs;
+    } else if (!(amStart && phase === 'before')) {
+      // weg vom Start oder unterwegs: gilt als gefahren (auch ohne „Losgefahren“ bzw. später als geplant)
+      const weiter = openSince !== undefined ? 0 : (fix.speed * (now - fix.at)) / 1000;
+      fraction = clamp(fix.fraction + weiter / totalM);
+      if (fraction >= 1) fraction = 0.999;
+      arrive = now + (1 - fraction) * driveMs;
+      phase = openSince !== undefined ? 'paused' : 'riding';
+    }
+    liveAt = car.pos!.at;
+  }
   return {
     phase,
     departAt: new Date(start).toISOString(),
@@ -177,6 +252,7 @@ export function carProgress(j: Journey, now = Date.now()): CarProgress {
     pausedSince: openSince !== undefined ? new Date(openSince).toISOString() : undefined,
     pauseMin: Math.round(pausedMs / 60_000),
     driveMin: Math.round(driveMs / 60_000),
+    liveAt,
   };
 }
 
