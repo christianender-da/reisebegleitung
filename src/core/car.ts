@@ -3,7 +3,7 @@
  * (directModes=CAR, ohne Verkehrslage). Die Position unterwegs wird aus der Zeit geschätzt: gefahrene Zeit (ohne Pausen)
  * geteilt durch die Fahrzeit → Anteil der Strecke → Punkt auf der Linie.
  */
-import type { CarFix, CarState, Journey, Leg } from './types.ts';
+import type { CarFix, CarPause, CarState, Journey, Leg } from './types.ts';
 
 export const isCarJourney = (j: Journey | undefined | null): boolean => !!j && j.legs.length === 1 && j.legs[0].mode === 'car';
 
@@ -25,6 +25,9 @@ export interface CarProgress {
   pos?: [number, number];
   /** laufende Pause seit */
   pausedSince?: string;
+  /** laufende Pause: Ort (falls bekannt) und ob automatisch erkannt */
+  pausePlace?: string;
+  pauseAuto?: boolean;
   /** Summe aller Pausen in Minuten */
   pauseMin: number;
   /** Fahrzeit ohne Pausen in Minuten */
@@ -200,12 +203,14 @@ export function carProgress(j: Journey, now = Date.now()): CarProgress {
   const start = car.startedAt ? ms(car.startedAt) : planStart;
   let pausedMs = 0;
   let openSince: number | undefined;
+  let openPause: CarPause | undefined;
   for (const p of car.pauses) {
     const a = ms(p.from);
     if (!Number.isFinite(a) || a < start) continue;
     if (p.to) pausedMs += Math.max(0, ms(p.to) - a);
     else {
       openSince = a;
+      openPause = p;
       pausedMs += Math.max(0, now - a);
     }
   }
@@ -250,6 +255,8 @@ export function carProgress(j: Journey, now = Date.now()): CarProgress {
     totalM,
     pos: leg.shape ? pointAt(leg.shape, fraction) : undefined,
     pausedSince: openSince !== undefined ? new Date(openSince).toISOString() : undefined,
+    pausePlace: openPause?.place,
+    pauseAuto: openPause?.auto,
     pauseMin: Math.round(pausedMs / 60_000),
     driveMin: Math.round(driveMs / 60_000),
     liveAt,
@@ -274,8 +281,154 @@ export function applyCarAction(j: Journey, action: CarAction, now = Date.now()):
   } else if (action === 'roof-open') car.roof = 'open';
   else if (action === 'roof-closed') car.roof = 'closed';
   else if (action === 'roof-auto') delete car.roof;
-  const next: Journey = { ...j, car };
+  return withCarTimes({ ...j, car }, now);
+}
+
+/** Abfahrt/Ankunft in den Echtzeitfeldern nach dem Zustand der Autoreise nachführen */
+function withCarTimes(next: Journey, now: number): Journey {
   const p = carProgress(next, now);
-  const leg: Leg = { ...j.legs[0], from: { ...j.legs[0].from, departure: p.departAt }, to: { ...j.legs[0].to, arrival: p.arriveAt } };
+  const leg: Leg = { ...next.legs[0], from: { ...next.legs[0].from, departure: p.departAt }, to: { ...next.legs[0].to, arrival: p.arriveAt } };
   return { ...next, legs: [leg] };
+}
+
+/*
+ * Automatische Pause (ab 0.24.0). Beobachtung Testfahrt 2026-12-18 (Darmstadt → Merseburg): in Fahrt meldet das iPhone
+ * spätestens alle ~5 min eine Position, im Stehen nicht (danach nur etwa alle 15 min). Deshalb gilt als Halt: letzte
+ * Meldung ≥ 8 min alt, oder langsam (< 2 m/s) und ≥ 4 min alt – und dort liegt laut OpenStreetMap eine Rastanlage, ein
+ * Rastplatz oder eine Tankstelle. Ohne solchen Ort ist es eher Stau oder Ampel: keine Pause. Ende: neue Meldung > 300 m
+ * entfernt oder schneller als 5 m/s. Nach „Weiter“ von Hand startet am selben Halt keine neue Pause.
+ */
+export const PAUSE_STALE_MS = 8 * 60_000;
+export const PAUSE_SLOW_MS = 4 * 60_000;
+/** langsamer als das gilt als stehend (m/s) */
+const PAUSE_SLOW_SPEED = 2;
+/** war die letzte Meldung schneller (m/s), stand das Auto dort nicht – bei alter Meldung kein Halt annehmen */
+const PAUSE_MAX_APPROACH_SPEED = 8;
+/** so weit weg bzw. so schnell = weitergefahren */
+const PAUSE_LEAVE_M = 300;
+const PAUSE_LEAVE_SPEED = 5;
+/** so nah am Ziel keine Pause (Parkplatzsuche) */
+const PAUSE_NOT_NEAR_DEST_M = 2000;
+
+export type PausePlaceKind = 'services' | 'rest_area' | 'fuel';
+export interface PausePlace {
+  kind: PausePlaceKind;
+  /** Anzeigename, z. B. „Rastanlage Gräfenhausen West“, „Aral-Tankstelle“ */
+  name: string;
+  lat: number;
+  lon: number;
+}
+
+/** Overpass-Abfrage: Rastanlagen und Rastplätze im Umkreis von 500 m, Tankstellen im Umkreis von 200 m */
+export function pausePlacesQuery(lat: number, lon: number): string {
+  const c = `${lat.toFixed(5)},${lon.toFixed(5)}`;
+  return `[out:json][timeout:15];(nwr(around:500,${c})[highway~"^(services|rest_area)$"];nwr(around:200,${c})[amenity=fuel];);out center tags 20;`;
+}
+
+const KIND_ORDER: PausePlaceKind[] = ['services', 'rest_area', 'fuel'];
+const KIND_LABEL: Record<PausePlaceKind, string> = { services: 'Rastanlage', rest_area: 'Rastplatz', fuel: 'Tankstelle' };
+
+/** Overpass-Antwort → Orte, wichtigste zuerst (Rastanlage vor Rastplatz vor Tankstelle, dann nach Abstand) */
+export function pausePlacesFromOverpass(raw: unknown, at: { lat: number; lon: number }): PausePlace[] {
+  type El = { lat?: number; lon?: number; center?: { lat?: number; lon?: number }; tags?: Record<string, string> };
+  const els = (raw as { elements?: El[] } | null)?.elements;
+  if (!Array.isArray(els)) return [];
+  const out: (PausePlace & { d: number })[] = [];
+  for (const e of els) {
+    const t = e.tags ?? {};
+    const kind: PausePlaceKind | null = t.highway === 'services' ? 'services' : t.highway === 'rest_area' ? 'rest_area' : t.amenity === 'fuel' ? 'fuel' : null;
+    const lat = e.lat ?? e.center?.lat;
+    const lon = e.lon ?? e.center?.lon;
+    if (!kind || typeof lat !== 'number' || typeof lon !== 'number') continue;
+    out.push({ kind, name: placeName(kind, t), lat, lon, d: distM([at.lat, at.lon], [lat, lon]) });
+  }
+  out.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.d - b.d);
+  return out.map(({ d: _d, ...p }) => p);
+}
+
+/** Rast- und Parkplätze einer Autobahn (verkehr.autobahn.de …/services/parking_lorry) in der Nähe, nächster zuerst */
+export function pausePlacesFromAutobahn(raw: unknown, at: { lat: number; lon: number }, maxM = 600): PausePlace[] {
+  type El = { subtitle?: string; coordinate?: { lat?: number | string; long?: number | string }; lorryParkingFeatureIcons?: { description?: string }[] };
+  const els = (raw as { parking_lorry?: El[] } | null)?.parking_lorry;
+  if (!Array.isArray(els)) return [];
+  const out: (PausePlace & { d: number })[] = [];
+  for (const e of els) {
+    const lat = Number(e.coordinate?.lat);
+    const lon = Number(e.coordinate?.long);
+    const name = (e.subtitle ?? '').trim();
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || !name) continue;
+    const d = distM([at.lat, at.lon], [lat, lon]);
+    if (d > maxM) continue;
+    const f = (e.lorryParkingFeatureIcons ?? []).map((x) => x.description ?? '');
+    const rast = f.some((x) => /raststätte|tankstelle/i.test(x));
+    out.push({ kind: rast ? 'services' : 'rest_area', name: `${rast ? 'Rastanlage' : 'Parkplatz'} ${name}`, lat, lon, d });
+  }
+  out.sort((a, b) => a.d - b.d);
+  return out.map(({ d: _d, ...p }) => p);
+}
+
+function placeName(kind: PausePlaceKind, t: Record<string, string>): string {
+  const name = (t.name ?? '').trim();
+  const label = KIND_LABEL[kind];
+  if (kind === 'fuel') {
+    const brand = (t.brand ?? t.operator ?? '').trim();
+    if (name && /tank|station|autohof/i.test(name)) return name;
+    if (brand) return `${brand}-${label}`;
+    return name ? `${label} ${name}` : label;
+  }
+  if (!name) return label;
+  // „Raststätte Gräfenhausen West“, „Autohof …“, „Rastplatz …“ schon mit Art im Namen
+  return /rast|autohof|parkplatz|tank/i.test(name) ? name : `${label} ${name}`;
+}
+
+/**
+ * Steht das Auto vermutlich (Halt-Kandidat)? Nur in Fahrt, ohne laufende Pause, nicht kurz vor dem Ziel und nicht am Halt
+ * einer Pause, die schon beendet wurde. Liefert true, wenn die App den Ort nachschlagen soll.
+ */
+export function pauseCandidate(j: Journey, now = Date.now()): boolean {
+  const fix = j.car?.pos;
+  const leg = j.legs[0];
+  if (!fix || !leg?.shape || leg.shape.length < 2) return false;
+  const car = j.car!;
+  if (car.pauses.some((p) => !p.to)) return false;
+  const at = Date.parse(fix.at);
+  if (!Number.isFinite(at)) return false;
+  const age = now - at;
+  if (age > CAR_FIX_MAX_AGE_MS) return false;
+  const speed = typeof fix.speed === 'number' ? fix.speed : undefined;
+  const steht = (speed !== undefined && speed < PAUSE_SLOW_SPEED && age >= PAUSE_SLOW_MS) || (age >= PAUSE_STALE_MS && (speed === undefined || speed <= PAUSE_MAX_APPROACH_SPEED));
+  if (!steht) return false;
+  // nach einer beendeten Pause erst mit einer neueren Meldung wieder
+  const lastEnd = Math.max(0, ...car.pauses.map((p) => ms(p.to)).filter(Number.isFinite));
+  if (at <= lastEnd) return false;
+  const p = carProgress(j, now);
+  if (p.phase !== 'riding' || !p.liveAt) return false;
+  if (p.totalM && (1 - p.fraction) * p.totalM < PAUSE_NOT_NEAR_DEST_M) return false;
+  return true;
+}
+
+/** Halt-Kandidat an einem Ort bestätigt: automatische Pause ab der letzten Meldung beginnen */
+export function startAutoPause(j: Journey, place: PausePlace, now = Date.now()): Journey {
+  const fix = j.car!.pos!;
+  const car: CarState = { ...j.car!, pauses: [...j.car!.pauses, { from: fix.at, auto: true, place: place.name, lat: fix.lat, lon: fix.lon }] };
+  return withCarTimes({ ...j, car }, now);
+}
+
+/** laufende automatische Pause beenden, wenn eine neuere Meldung zeigt, dass das Auto weitergefahren ist; sonst null */
+export function endAutoPause(j: Journey, now = Date.now()): Journey | null {
+  const fix = j.car?.pos;
+  const car = j.car;
+  if (!fix || !car) return null;
+  const i = car.pauses.findIndex((p) => !p.to);
+  const open = car.pauses[i];
+  if (!open?.auto || typeof open.lat !== 'number' || typeof open.lon !== 'number') return null;
+  const at = Date.parse(fix.at);
+  if (!Number.isFinite(at) || at <= ms(open.from)) return null;
+  const weg = distM([open.lat, open.lon], [fix.lat, fix.lon]);
+  if (weg <= PAUSE_LEAVE_M && !(typeof fix.speed === 'number' && fix.speed > PAUSE_LEAVE_SPEED)) return null;
+  // Abfahrt grob zurückrechnen (Meldung kam erst unterwegs): ~20 m/s, frühestens Pausenbeginn
+  const to = Math.max(ms(open.from), at - (weg / 20) * 1000);
+  const pauses = [...car.pauses];
+  pauses[i] = { ...open, to: new Date(Math.min(to, now)).toISOString() };
+  return withCarTimes({ ...j, car: { ...car, pauses } }, now);
 }

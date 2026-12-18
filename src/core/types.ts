@@ -67,12 +67,21 @@ export interface Leg {
   shape?: [number, number][];
   /** Auto: Streckenlänge in Metern */
   distanceM?: number;
+  /** Auto (ab 0.24.0): befahrene Autobahnen, z. B. ["A5", "A7"] – für Rastanlagen (automatische Pause) */
+  roads?: string[];
 }
 
 /** Pause einer Autoreise (from/to ISO); offen, solange to fehlt */
 export interface CarPause {
   from: string;
   to?: string;
+  /** automatisch erkannt (ab 0.24.0): Auto steht an einer Rastanlage/Tankstelle */
+  auto?: boolean;
+  /** Ort der Pause, z. B. „Rastanlage Gräfenhausen West“ (OpenStreetMap) */
+  place?: string;
+  /** Koordinaten des Halts (für das automatische Ende) */
+  lat?: number;
+  lon?: number;
 }
 
 /** Zustand einer Autoreise, gespeichert in der Reise */

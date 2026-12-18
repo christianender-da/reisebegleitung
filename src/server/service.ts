@@ -29,6 +29,13 @@ import {
   type ViewerMarks,
   type ViewerStatus,
   applyCarAction,
+  endAutoPause,
+  pauseCandidate,
+  pausePlacesFromAutobahn,
+  pausePlacesFromOverpass,
+  pausePlacesQuery,
+  startAutoPause,
+  type PausePlace,
   CAR_ACTIONS,
   type CarAction,
   type CarFix,
@@ -74,7 +81,7 @@ import {
   type WikiProfile,
 } from '../core/index.ts';
 import { createVehicleLookup, type SequenceQuery } from './vehicle.ts';
-import { createStationLookup, type StationQuery } from './station.ts';
+import { createStationLookup, OVERPASS_URL, type StationQuery } from './station.ts';
 import { OSM_SOURCE, type NearbyView, type StationView } from '../core/station.ts';
 import type { CacheLike, GrantRecord, StoredAlternatives, TripRecord, TripStore } from './store.ts';
 import { parseVapidJwk, sendPush, validSubscription, vapidPublicKey, type VapidConfig } from './webpush.ts';
@@ -233,6 +240,8 @@ export function errorCode(e: unknown): string {
 
 const TRIP_FRESH_S = 60;
 const TRIP_STALE_S = 7200;
+/** Verkehrsdaten der Autobahn GmbH (frei, ohne Schlüssel) */
+const AUTOBAHN_API = 'https://verkehr.autobahn.de/o/autobahn';
 const PLAN_TTL_S = 1800;
 const VISIBLE_AFTER_ARRIVAL_MS = 2 * 3600_000;
 const DELETE_AFTER_ARRIVAL_MS = 2 * 86400_000;
@@ -595,7 +604,78 @@ export function createJourneyService(opts: JourneyServiceOptions) {
     if (t < Date.parse(r.departAt) - 3 * 3600_000 || t > Date.parse(r.arriveAt) + 3600_000) return r;
     const pos = await opts.carPosition({ owner: r.owner, scope: r.scope }).catch(() => null);
     if (!pos) return r;
-    return { ...r, journey: { ...r.journey, car: { ...(r.journey.car ?? { pauses: [] }), pos } } };
+    const mit: TripRecord = { ...r, journey: { ...r.journey, car: { ...(r.journey.car ?? { pauses: [] }), pos } } };
+    return autoPause(mit, t).catch(() => mit);
+  }
+
+  /** Automatische Pause (ab 0.24.0): an Rastanlage/Tankstelle beginnen, beim Weiterfahren beenden; gespeichert ohne Position */
+  async function autoPause(r: TripRecord, t: number): Promise<TripRecord> {
+    let next = endAutoPause(r.journey, t);
+    if (!next && pauseCandidate(r.journey, t)) {
+      const pos = r.journey.car!.pos!;
+      const place = (await autobahnPlaces(r.journey.legs[0].roads ?? [], pos.lat, pos.lon))[0] ?? (await pausePlaces(pos.lat, pos.lon))[0];
+      if (place) next = startAutoPause(r.journey, place, t);
+    }
+    if (!next) return r;
+    const { pos, ...car } = next.car!;
+    const saved: Journey = { ...next, car };
+    const arriveAt = next.legs[0].to.arrival ?? r.arriveAt;
+    await store.updateLive(r.id, saved, arriveAt, r.refreshedAt ?? new Date(t).toISOString());
+    return { ...r, journey: next, arriveAt };
+  }
+
+  /**
+   * Rast- und Parkplätze an den Autobahnen der Route (Autobahn GmbH, frei ohne Schlüssel); Liste je Autobahn 1 Tag im Cache.
+   * Höchstens 8 Autobahnen je Halt, parallel.
+   */
+  async function autobahnPlaces(roads: string[], lat: number, lon: number): Promise<PausePlace[]> {
+    const lists = await Promise.all(
+      roads
+        .filter((x) => /^A\d{1,3}$/.test(x))
+        .slice(0, 8)
+        .map(async (road) => {
+          const k = key(`autobahn-parking/${road}`);
+          const hit = cache ? await cache.match(k) : undefined;
+          let raw: unknown = hit ? await hit.json() : null;
+          if (!hit) {
+            try {
+              const res = await (opts.fetch ?? fetch)(`${AUTOBAHN_API}/${road}/services/parking_lorry`, { headers: { 'User-Agent': opts.userAgent, Accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
+              if (!res.ok) throw new Error(`autobahn ${res.status}`);
+              raw = await res.json();
+              if (cache) await cache.put(k, new Response(JSON.stringify(raw), { headers: { 'Cache-Control': 'max-age=86400' } }));
+            } catch {
+              return [];
+            }
+          }
+          return pausePlacesFromAutobahn(raw, { lat, lon });
+        }),
+    );
+    return lists.flat().sort((a, b) => Math.hypot(a.lat - lat, a.lon - lon) - Math.hypot(b.lat - lat, b.lon - lon));
+  }
+
+  /** Rastanlagen/Rastplätze/Tankstellen am Halt (OpenStreetMap); 30 Tage im Cache, nach Fehler 5 min Ruhe */
+  async function pausePlaces(lat: number, lon: number): Promise<PausePlace[]> {
+    const k = key(`pause-places/${lat.toFixed(3)},${lon.toFixed(3)}`);
+    const hit = cache ? await cache.match(k) : undefined;
+    if (hit) return ((await hit.json()) as PausePlace[] | null) ?? [];
+    const put = async (v: PausePlace[] | null, ttl: number) => {
+      if (cache) await cache.put(k, new Response(JSON.stringify(v), { headers: { 'Cache-Control': `max-age=${ttl}` } }));
+    };
+    try {
+      const res = await (opts.fetch ?? fetch)(opts.overpassUrl ?? OVERPASS_URL, {
+        method: 'POST',
+        headers: { 'User-Agent': opts.userAgent, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body: new URLSearchParams({ data: pausePlacesQuery(lat, lon) }).toString(),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) throw new Error(`overpass ${res.status}`);
+      const places = pausePlacesFromOverpass(await res.json(), { lat, lon });
+      await put(places, 30 * 86400);
+      return places;
+    } catch {
+      await put(null, 300);
+      return [];
+    }
   }
 
   async function sharedLive(r: TripRecord, t: number): Promise<{ trip: SharedTripView; expiresAt: string } | null> {
