@@ -1,7 +1,7 @@
 /** Eigenständige App: Anmeldung mit Passkey, danach die Reisebegleitung */
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
-import { bleibAktuell, createJourneyApi, JourneyView, MitSzene, type JourneyData, type Lang } from '../../../src/ui/index.ts';
+import { bleibAktuell, createJourneyApi, JourneyView, MitSzene, type Figurart, type JourneyData, type Lang } from '../../../src/ui/index.ts';
 import { VERSION } from '../../src/config.ts';
 import { eigeneBilder } from './figur.ts';
 
@@ -196,6 +196,8 @@ function Main({ status, onLoggedOut }: { status: Status; onLoggedOut: () => void
   // Reiseszene rechts (ab 0.18.0): eigene Figur, wenn der Betreiber Bilder unter /eigene-figur/ bereitstellt, sonst neutral
   const [data, setData] = useState<JourneyData | null>(null);
   const [bilder, setBilder] = useState<Record<string, string> | null>(null);
+  // stabil, ändert sich nur, wenn die eigenen Bilder geladen sind (die Szene merkt sich die Figur je Funktion)
+  const figurFuer = useMemo(() => (): Figurart => (bilder ? 'eigene' : 'neutral'), [bilder]);
   useEffect(() => {
     eigeneBilder().then(setBilder);
   }, []);
@@ -227,7 +229,7 @@ function Main({ status, onLoggedOut }: { status: Status; onLoggedOut: () => void
       {note && <p class="rb-muted">{note}</p>}
       {!status.configured && <div class="card notice">{TEXT.noContact}</div>}
       <div class="card journey">
-        <MitSzene data={data} scope="eigen" lang={lang} demoErlaubt bilder={bilder ?? undefined} figurFuer={() => (bilder ? 'eigene' : 'neutral')}>
+        <MitSzene data={data} scope="eigen" lang={lang} demoErlaubt bilder={bilder ?? undefined} figurFuer={figurFuer}>
           <JourneyView api={api} canEdit lang={lang} onData={setData} />
         </MitSzene>
       </div>

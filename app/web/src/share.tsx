@@ -1,10 +1,10 @@
 /** Empfängerseite eines Teilen-Links (/r/<token>): ohne Anmeldung, nur ansehen */
 import { render } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import '../../../src/ui/styles.css';
 import './app.css';
 import { syncThemeColor } from './theme.ts';
-import { MitSzene, SharedView, type JourneyData, type Lang, type SharedData } from '../../../src/ui/index.ts';
+import { MitSzene, SharedView, type Figurart, type JourneyData, type Lang, type SharedData } from '../../../src/ui/index.ts';
 import { eigeneBilder } from './figur.ts';
 
 syncThemeColor();
@@ -17,6 +17,8 @@ const token = location.pathname.split('/')[2] ?? '';
 function Seite() {
   const [d, setD] = useState<SharedData | null>(null);
   const [bilder, setBilder] = useState<Record<string, string> | null>(null);
+  // stabil, ändert sich nur, wenn die eigenen Bilder geladen sind (die Szene merkt sich die Figur je Funktion)
+  const figurFuer = useMemo(() => (): Figurart => (bilder ? 'eigene' : 'neutral'), [bilder]);
   useEffect(() => {
     eigeneBilder().then(setBilder);
   }, []);
@@ -25,7 +27,7 @@ function Seite() {
     : null;
   return (
     <main class="shell plain">
-      <MitSzene data={data} scope="link" lang={lang} bilder={bilder ?? undefined} figurFuer={() => (bilder ? 'eigene' : 'neutral')}>
+      <MitSzene data={data} scope="link" lang={lang} bilder={bilder ?? undefined} figurFuer={figurFuer}>
         <SharedView dataUrl={`/r/${encodeURIComponent(token)}/data`} liteUrl={`/r/${encodeURIComponent(token)}/lite`} lang={lang} onData={setD} />
       </MitSzene>
     </main>
