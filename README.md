@@ -181,7 +181,7 @@ Bilder (WebP, ~5 MB) mit Codex erzeugt, Originale und Prompts in einem privaten 
 Abfahrt, Fahrzeit und Pausen. Knöpfe (`POST /trips/<id>/car`, `{ action }`): `start` (Losgefahren), `pause`/`resume`,
 `roof-open`/`roof-closed`/`roof-auto` (Schalter „Dach“ nur mit `<JourneyView cabrio />`). Die Strecke erscheint ab 0.20.0 auf einer
 Karte (statische OpenStreetMap-Kacheln, `<JourneyView tiles="…{z}/{x}/{y}…" />`, `tiles={null}` = nur Linie; die App muss den
-Kachelserver in `img-src` erlauben, Standard `https://tile.openstreetmap.org`) mit der geschätzten Position. Reiseszene: schläft (bis zur Abfahrt, statt Depot), beladen (letzte 10 min), Fahrt (Band
+Kachelserver in `img-src` erlauben, Standard `https://tile.openstreetmap.org`) mit der geschätzten Position. Reiseszene: schläft (bis zur Abfahrt und nach einer Autofahrt – je Gerät gemerkt –, statt Depot), beladen (letzte 10 min), Fahrt (Band
 Autobahn), Stau, Pause, entladen (15 min nach Ankunft); Alex im neutralen Auto, eigene Figur über `bilder`
 (`auto-<zustand>-eigene-<saison>`, Fahrt/Stau `auto-fahrt-eigene-offen|zu`), Dach ohne Angabe nach `dachOffen` bzw. Saison.
 

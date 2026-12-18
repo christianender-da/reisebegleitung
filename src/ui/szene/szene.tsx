@@ -358,6 +358,27 @@ function useFigur(scope: string | null, figurFuer?: (scope: string) => Figurart 
   return scope && figurFuer ? (figurCache.get(scope) ?? f) : 'neutral';
 }
 
+const ZULETZT_KEY = 'rs-zuletzt';
+
+/** zuletzt gezeigte Reiseart und Figur (localStorage) – nach einer Autofahrt schläft das Auto statt des Depots */
+function leseZuletzt(): { art: 'auto' | 'bahn'; figur: Figurart } | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(ZULETZT_KEY) ?? 'null') as { art?: string; figur?: string } | null;
+    if (v && (v.art === 'auto' || v.art === 'bahn') && (v.figur === 'eigene' || v.figur === 'neutral')) return { art: v.art, figur: v.figur };
+  } catch {
+    /* privat */
+  }
+  return null;
+}
+
+function merkeZuletzt(v: { art: 'auto' | 'bahn'; figur: Figurart }) {
+  try {
+    localStorage.setItem(ZULETZT_KEY, JSON.stringify(v));
+  } catch {
+    /* privat */
+  }
+}
+
 /** Jahreszeit der Kleidung: von der App vorgegeben (z. B. nach Außentemperatur), sonst Juni–August Sommer */
 function saisonNachMonat(): Saison {
   const m = new Date().getMonth();
@@ -466,8 +487,15 @@ export function TravelScene({ data, scope, demo, lang = 'de', figurFuer, saison:
     return () => clearInterval(id);
   }, []);
   const gewaehlt = useMemo(() => waehleReise(data, scope, now), [data, scope, now]);
-  const szene: Szene = demo ?? gewaehlt?.s ?? { art: 'depot' };
-  const figurArt = useFigur(demo ? scope : (gewaehlt?.k.scope ?? null), figurFuer);
+  const szene0: Szene = demo ?? gewaehlt?.s ?? { art: 'depot' };
+  const figurArt0 = useFigur(demo ? scope : (gewaehlt?.k.scope ?? null), figurFuer);
+  // zuletzt gezeigte Reiseart merken (je Gerät): war es eine Autofahrt, schläft danach das Auto statt des Depots (2026-12-18)
+  useEffect(() => {
+    if (!demo && gewaehlt && figurArt0) merkeZuletzt({ art: szene0.art === 'auto' ? 'auto' : 'bahn', figur: figurArt0 });
+  }, [demo, gewaehlt, figurArt0, szene0.art]);
+  const zuletzt = szene0.art === 'depot' && !demo && data !== null ? leseZuletzt() : null;
+  const szene: Szene = zuletzt?.art === 'auto' ? { art: 'auto', zustand: 'schlaeft', zeit: '' } : szene0;
+  const figurArt: Figurart | null = zuletzt?.art === 'auto' ? zuletzt.figur : figurArt0;
   const saison = saisonVorgabe ?? saisonNachMonat();
   const figur: Figur = `${figurArt === 'eigene' ? 'eigene' : 'alex'}-${saison}`;
   // Reisedaten noch nicht geladen bzw. Figur noch unbekannt: ruhige leere Fläche statt kurz Depot oder falschem Auto (2026-12-17)
@@ -484,7 +512,9 @@ export function TravelScene({ data, scope, demo, lang = 'de', figurFuer, saison:
     const rest = szene.min !== undefined ? (szene.min >= 60 ? `${Math.floor(szene.min / 60)} h ${String(szene.min % 60).padStart(2, '0')}` : `${szene.min} min`) : '';
     const text =
       z === 'schlaeft'
-        ? t('rsCarSleep', { time: fmtTime(szene.zeit) })
+        ? szene.zeit
+          ? t('rsCarSleep', { time: fmtTime(szene.zeit) })
+          : t('rsCarSleepAfter')
         : z === 'beladen'
           ? t('rsCarLoad', { time: fmtTime(szene.zeit), min: szene.min ?? 0 })
           : z === 'fahrt'
