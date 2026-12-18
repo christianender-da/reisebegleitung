@@ -10,7 +10,7 @@
  * Erzeugt: app/web/public/splash/<gerät>-<portrait|landscape>.png
  * Neues Gerät: in DEVICES ergänzen, Skript laufen lassen und die <link>-Zeilen in app/web/index.html ergänzen.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -32,19 +32,9 @@ const DEVICES = [
 
 const FONT = "-apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, system-ui, sans-serif";
 
-// Motiv aus icon.svg ohne Hintergrund: Zug, Strecke mit Halten, Ziel-Pin
-const TRAIN =
-  '<path d="M84 412H404" stroke="#fff" stroke-opacity=".35" stroke-width="12" stroke-linecap="round" stroke-dasharray="2 30"/>' +
-  '<path d="M84 412H250" stroke="#fff" stroke-width="12" stroke-linecap="round"/><circle cx="84" cy="412" r="16" fill="#fff"/><circle cx="190" cy="412" r="16" fill="#fff"/>' +
-  '<circle cx="300" cy="412" r="14" fill="none" stroke="#fff" stroke-width="8" stroke-opacity=".6"/>' +
-  '<path d="M430 352c-26 0-44 19-44 42 0 31 44 66 44 66s44-35 44-66c0-23-18-42-44-42z" fill="#ffd45a"/><circle cx="430" cy="392" r="15" fill="#0f4f63"/>' +
-  '<path d="M60 140H330C392 140 438 184 452 244L456 270H60Z" fill="#f6f8fb"/><path d="M60 250H456V282H60Z" fill="#d8dfec"/>' +
-  '<path d="M340 156C384 160 418 192 432 232H340Z" fill="#14324a"/>' +
-  '<rect x="84" y="170" width="56" height="50" rx="12" fill="#14324a"/><rect x="160" y="170" width="56" height="50" rx="12" fill="#14324a"/><rect x="236" y="170" width="56" height="50" rx="12" fill="#14324a"/>' +
-  '<rect x="60" y="232" width="372" height="10" fill="#3ccf7a"/><rect x="44" y="318" width="424" height="8" rx="4" fill="#fff" opacity=".55"/>' +
-  '<g fill="#1f2d3a"><rect x="92" y="280" width="92" height="20" rx="8"/><rect x="320" y="280" width="92" height="20" rx="8"/>' +
-  '<circle cx="114" cy="302" r="16"/><circle cx="162" cy="302" r="16"/><circle cx="342" cy="302" r="16"/><circle cx="390" cy="302" r="16"/></g>' +
-  '<g fill="#9fb3c8"><circle cx="114" cy="302" r="6"/><circle cx="162" cy="302" r="6"/><circle cx="342" cy="302" r="6"/><circle cx="390" cy="302" r="6"/></g>';
+// Motiv direkt aus icon.svg (ab 0.24.0, Zug und Auto): alles nach dem Hintergrund-Rechteck, dazu die <defs> (clipPath des Autos)
+const ICON = readFileSync(new URL('../app/web/public/icon.svg', import.meta.url), 'utf8');
+const MOTIV = ICON.replace(/^[\s\S]*?<rect width="512" height="512"[^>]*\/>/, '').replace(/<\/svg>\s*$/, '');
 
 // Variante B „Markenverlauf“: Verlauf aus den Icon-Farben, Zug, Name, Beta
 const BOX = [390, 440];
@@ -53,7 +43,7 @@ html,body{margin:0;height:100%}
 body{background:linear-gradient(160deg,#1f8f6a 0%,#0f4f63 70%);font-family:${FONT};display:flex;align-items:center;justify-content:center;overflow:hidden}
 #c{display:flex;flex-direction:column;align-items:center}
 </style></head><body><div id="c">
-<svg viewBox="30 120 460 360" width="330" height="258">${TRAIN}</svg>
+<svg viewBox="50 90 430 360" width="330" height="276">${MOTIV}</svg>
 <div style="margin-top:30px;font-size:28px;font-weight:600;color:#fff">Reisebegleitung</div>
 <div style="margin-top:10px;font-size:12px;font-weight:600;letter-spacing:.6px;padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.16);color:#fff">BETA</div>
 </div><script>

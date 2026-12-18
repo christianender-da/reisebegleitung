@@ -1,35 +1,59 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f8f6a"/><stop offset="1" stop-color="#0f4f63"/></linearGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1f8f6a"/>
+      <stop offset="1" stop-color="#0f4f63"/>
+    </linearGradient>
   </defs>
   <rect width="512" height="512" fill="url(#bg)"/>
-  <!-- Strecke mit Halten, Ziel-Pin -->
-  <path d="M84 412 H404" stroke="#ffffff" stroke-opacity=".35" stroke-width="12" stroke-linecap="round" stroke-dasharray="2 30"/>
-  <path d="M84 412 H250" stroke="#ffffff" stroke-width="12" stroke-linecap="round"/>
-  <circle cx="84" cy="412" r="16" fill="#ffffff"/>
-  <circle cx="190" cy="412" r="16" fill="#ffffff"/>
-  <circle cx="300" cy="412" r="14" fill="none" stroke="#ffffff" stroke-width="8" stroke-opacity=".6"/>
-  <path d="M430 352 c-26 0 -44 19 -44 42 c0 31 44 66 44 66 s44 -35 44 -66 c0 -23 -18 -42 -44 -42 z" fill="#ffd45a"/>
-  <circle cx="430" cy="392" r="15" fill="#0f4f63"/>
-  <!-- Zug von der Seite, Nase nach rechts -->
-  <path d="M60 140 H330 C392 140 438 184 452 244 L456 270 H60 Z" fill="#f6f8fb"/>
-  <path d="M60 250 H456 V282 H60 Z" fill="#d8dfec"/>
-  <path d="M340 156 C384 160 418 192 432 232 H340 Z" fill="#14324a"/>
-  <rect x="84" y="170" width="56" height="50" rx="12" fill="#14324a"/>
-  <rect x="160" y="170" width="56" height="50" rx="12" fill="#14324a"/>
-  <rect x="236" y="170" width="56" height="50" rx="12" fill="#14324a"/>
-  <rect x="60" y="232" width="372" height="10" fill="#3ccf7a"/>
-  <!-- Schiene -->
-  <rect x="44" y="318" width="424" height="8" rx="4" fill="#ffffff" opacity=".55"/>
-  <!-- Drehgestelle: Rahmen + je zwei Räder mit Nabe -->
+  <path d="M72 408 H420" fill="none" stroke="#f6f8fb" stroke-opacity=".35" stroke-width="10" stroke-linecap="round" stroke-dasharray="2 26"/>
+  <path d="M72 408 H332" fill="none" stroke="#f6f8fb" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="72" cy="408" r="13" fill="#f6f8fb"/>
+  <circle cx="176" cy="408" r="13" fill="#f6f8fb"/>
+  <circle cx="278" cy="408" r="12" fill="none" stroke="#f6f8fb" stroke-width="6"/>
+  <path d="M426 337c-23 0-39 17-39 38 0 28 39 58 39 58s39-30 39-58c0-21-16-38-39-38z" fill="#ffd45a"/>
+  <circle cx="426" cy="373" r="13" fill="#0f4f63"/>
+  <path d="M74 106h238c47 0 82 29 94 72l10 34H74z" fill="#f6f8fb"/>
+  <path d="M74 190h342v25H74z" fill="#d8dfec"/>
+  <path d="M322 119c36 4 63 26 75 58h-75z" fill="#14324a"/>
+  <g fill="#14324a">
+    <rect x="99" y="132" width="48" height="42" rx="9"/>
+    <rect x="165" y="132" width="48" height="42" rx="9"/>
+    <rect x="231" y="132" width="48" height="42" rx="9"/>
+  </g>
+  <rect x="74" y="178" width="326" height="8" fill="#3ccf7a"/>
+  <path d="M68 236h352" stroke="#f6f8fb" stroke-opacity=".58" stroke-width="7" stroke-linecap="round"/>
   <g fill="#1f2d3a">
-    <rect x="92" y="280" width="92" height="20" rx="8"/>
-    <rect x="320" y="280" width="92" height="20" rx="8"/>
-    <circle cx="114" cy="302" r="16"/><circle cx="162" cy="302" r="16"/>
-    <circle cx="342" cy="302" r="16"/><circle cx="390" cy="302" r="16"/>
+    <rect x="101" y="216" width="74" height="16" rx="7"/>
+    <rect x="294" y="216" width="74" height="16" rx="7"/>
+    <circle cx="119" cy="235" r="13"/><circle cx="158" cy="235" r="13"/>
+    <circle cx="312" cy="235" r="13"/><circle cx="351" cy="235" r="13"/>
   </g>
   <g fill="#9fb3c8">
-    <circle cx="114" cy="302" r="6"/><circle cx="162" cy="302" r="6"/>
-    <circle cx="342" cy="302" r="6"/><circle cx="390" cy="302" r="6"/>
+    <circle cx="119" cy="235" r="5"/><circle cx="158" cy="235" r="5"/>
+    <circle cx="312" cy="235" r="5"/><circle cx="351" cy="235" r="5"/>
   </g>
+  <!-- Auto: kleines silbernes Cabrio-Coupé (Dach geschlossen), Fahrtrichtung rechts -->
+  <defs>
+    <clipPath id="karosse"><path id="k" d="M98 364 C92 356 92 340 100 331 C108 322 122 320 140 318 C160 300 186 284 222 282 C258 281 282 296 302 314 C324 316 342 320 350 331 C356 340 356 354 350 364 L331 364 A31 31 0 0 0 269 364 L181 364 A31 31 0 0 0 119 364 Z"/></clipPath>
+  </defs>
+  <ellipse cx="225" cy="390" rx="138" ry="9" fill="#0f4f63" opacity=".35"/>
+  <path d="M98 364 C92 356 92 340 100 331 C108 322 122 320 140 318 C160 300 186 284 222 282 C258 281 282 296 302 314 C324 316 342 320 350 331 C356 340 356 354 350 364 L331 364 A31 31 0 0 0 269 364 L181 364 A31 31 0 0 0 119 364 Z" fill="#dfe5ee"/>
+  <g clip-path="url(#karosse)">
+    <rect x="80" y="343" width="290" height="30" fill="#b8c3d1"/>
+  </g>
+  <path d="M156 318 C172 302 194 292 222 291 C252 290 272 302 288 317 Z" fill="#14324a"/>
+  <path d="M226 291 V318" stroke="#dfe5ee" stroke-width="6"/>
+  <path d="M116 330 C180 326 270 326 336 332" fill="none" stroke="#ffffff" stroke-opacity=".7" stroke-width="5" stroke-linecap="round"/>
+  <ellipse cx="345" cy="336" rx="7" ry="5" fill="#ffd45a"/>
+  <rect x="94" y="332" width="8" height="10" rx="3" fill="#e5484d"/>
+  <g id="rad">
+    <circle cx="150" cy="364" r="25" fill="#1f2d3a"/>
+    <circle cx="150" cy="364" r="14" fill="#9fb3c8"/>
+    <g stroke="#dfe5ee" stroke-width="3.5" stroke-linecap="round">
+      <path d="M150 364 V352"/><path d="M150 364 L161.4 360.3"/><path d="M150 364 L157.1 373.7"/><path d="M150 364 L142.9 373.7"/><path d="M150 364 L138.6 360.3"/>
+    </g>
+    <circle cx="150" cy="364" r="4" fill="#1f2d3a"/>
+  </g>
+  <use href="#rad" x="150"/>
 </svg>

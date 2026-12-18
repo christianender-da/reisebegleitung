@@ -16,7 +16,7 @@ const svg = readFileSync(dir + 'icon.svg', 'utf8');
 const [, head, body] = svg.match(/^([\s\S]*?<rect width="512" height="512"[^>]*\/>)([\s\S]*)<\/svg>\s*$/);
 const maskable = `${head}\n<g transform="translate(51.2 51.2) scale(.8)">${body}</g>\n</svg>`;
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
 for (const [src, file, size] of [
   [svg, 'apple-touch-icon.png', 180],
   [svg, 'icon-192.png', 192],
