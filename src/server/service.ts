@@ -31,6 +31,7 @@ import {
   applyCarAction,
   CAR_ACTIONS,
   type CarAction,
+  type CarFix,
   isDemoStop,
   matchesDemo,
   liftedFor,
@@ -125,6 +126,12 @@ export interface JourneyServiceOptions {
    * einbindende App entscheidet, ob und wie sie benachrichtigt (Text z. B. mit tripEventMessage). Fehler werden ignoriert.
    */
   onTripEvent?: (e: TripEvent) => void | Promise<void>;
+  /**
+   * Autoreisen (ab 0.23.0): aktuelle echte Position des Autos, z. B. das iPhone der Person über Home Assistant; null = keine.
+   * Wird beim Abruf an laufende Autoreisen gehängt (eigene Ansicht, Teilen-Links, Betrachter, Ereignisse), nicht gespeichert.
+   * Die App entscheidet, für wen (owner/scope) sie eine Position hat.
+   */
+  carPosition?: (trip: { owner: string; scope: string }) => Promise<CarFix | null>;
 }
 
 export interface TripEvent {
@@ -582,8 +589,18 @@ export function createJourneyService(opts: JourneyServiceOptions) {
    * Live-Stand für Empfänger (Teilen-Link und Betrachtermodus): auffrischen wie im Widget, Ticketangaben entfernen.
    * null = abgelaufen (2 h nach der Ankunft, auch nach dem Auffrischen geprüft).
    */
+  /** Autoreise in Fahrt (3 h vorher bis 1 h nach geplanter Ankunft): echte Position anhängen, falls die App eine hat */
+  async function mitPosition(r: TripRecord, t = Date.now()): Promise<TripRecord> {
+    if (!opts.carPosition || !isCarJourney(r.journey)) return r;
+    if (t < Date.parse(r.departAt) - 3 * 3600_000 || t > Date.parse(r.arriveAt) + 3600_000) return r;
+    const pos = await opts.carPosition({ owner: r.owner, scope: r.scope }).catch(() => null);
+    if (!pos) return r;
+    return { ...r, journey: { ...r.journey, car: { ...(r.journey.car ?? { pauses: [] }), pos } } };
+  }
+
   async function sharedLive(r: TripRecord, t: number): Promise<{ trip: SharedTripView; expiresAt: string } | null> {
     if (t > Date.parse(shareExpiry(r.arriveAt))) return null;
+    r = await mitPosition(r, t);
     let stale = false;
     let demo: TripView['demo'];
     let replaced: boolean | undefined;
@@ -597,6 +614,7 @@ export function createJourneyService(opts: JourneyServiceOptions) {
 
   /** Stand für Betrachter (Testfahrt: Zeiten der laufenden Szene) */
   async function statusFor(r: TripRecord, t: number): Promise<ViewerStatus> {
+    r = await mitPosition(r, t);
     // Testfahrt: Zeiten wandern mit der Runde – Verspätung gegen die eigene Planzeit, nicht gegen die beim Anlegen gespeicherte
     if (isDemoJourney(r.journey)) {
       const d = (await demoRecord(r, t)).record;
@@ -851,7 +869,7 @@ export function createJourneyService(opts: JourneyServiceOptions) {
       const arriveAt = journey.legs[0].to.arrival ?? r.arriveAt;
       const t = nowIso();
       await store.updateLive(r.id, journey, arriveAt, t);
-      return view({ record: { ...r, journey, arriveAt, refreshedAt: t } }, Date.now());
+      return view({ record: await mitPosition({ ...r, journey, arriveAt, refreshedAt: t }) }, Date.now());
     },
 
     async createTrip(scope: string, owner: string, b: { planId?: unknown; index?: unknown; ticket?: unknown; dticket?: unknown }): Promise<string> {
@@ -1173,7 +1191,9 @@ export function createJourneyService(opts: JourneyServiceOptions) {
       const t = Date.now();
       await store.purge(new Date(t - DELETE_AFTER_ARRIVAL_MS).toISOString());
       const rows = await store.list(scope, new Date(t - VISIBLE_AFTER_ARRIVAL_MS).toISOString());
-      return Promise.all(rows.map(async (r) => view(isDemoJourney(r.journey) ? await demoRecord(r, t) : refreshDue(r, t) ? await refresh(r) : { record: r }, t)));
+      return Promise.all(
+        rows.map(async (r) => view(isDemoJourney(r.journey) ? await demoRecord(r, t) : refreshDue(r, t) ? await refresh(r) : { record: await mitPosition(r, t) }, t)),
+      );
     },
 
     /** Check-in, „verpasst“ oder Zurücknehmen für einen Fahrt-Abschnitt */

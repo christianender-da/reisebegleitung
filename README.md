@@ -193,6 +193,13 @@ Autobahn), Stau, Pause, entladen (15 min nach Ankunft); Alex im neutralen Auto, 
 `tripEventMessage(e, 'de' | 'en')` liefert Titel und Text; ob und wie benachrichtigt wird, entscheidet die App (die eigenständige App
 nutzt es nicht). Testfahrten lösen die Ereignisse im Zeitraffer aus (ohne Abfragen).
 
+**Echte Position bei Autoreisen** (ab 0.23.0): `createJourneyService({ carPosition: async ({ owner, scope }) => ({ lat, lon, at, speed?, acc? }) | null })`
+– die App liefert die aktuelle Messung (z. B. iPhone über Home Assistant). Sie wird beim Abruf an laufende Autoreisen gehängt (eigene
+Ansicht, Teilen-Links, Betrachter, Ereignisse), nicht gespeichert. `carProgress()` legt sie auf die Route (bis 3 km Abstand, höchstens
+20 min alt), rechnet mit dem gemessenen Tempo weiter und bestimmt die Ankunft aus dem Rest der Strecke; steht das Auto nach der
+geplanten Abfahrt noch am Start (ohne „Losgefahren“), gilt die Reise als noch nicht losgefahren. Karte unterwegs: Ausschnitt ~20 km
+um das Auto, Knopf „Ganze Strecke“; Hinweis „Standort 12:08“ statt „geschätzt“.
+
 **Neue Version** (ab 0.21.1): Die App schickt `X-App-Version` in jeder API-Antwort; `createJourneyApi(base, { onVersion: bleibAktuell(VERSION) })`
 lädt offene Seiten bei abweichender Version neu, sobald sie sichtbar sind und niemand etwas eingibt (keine zusätzlichen Anfragen).
 
