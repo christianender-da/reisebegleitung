@@ -258,6 +258,8 @@ const de = {
   carBefore: 'Abfahrt {when}',
   carRiding: 'Unterwegs · noch {rest} · Ankunft ≈ {time}',
   carPaused: 'Pause seit {time} · Ankunft ≈ {arr}',
+  carPausedAt: 'Pause · {place} seit {time} · Ankunft ≈ {arr}',
+  carPauseAuto: 'Pause automatisch erkannt',
   carArrived: 'Angekommen {time}',
   carDone: '{done} von {total} km',
   carStart: 'Losgefahren',
@@ -278,6 +280,7 @@ const de = {
   rsCarDrive: 'Unterwegs · noch {rest} · {km} km',
   rsCarJam: 'Stau – Ankunft ≈ {time}',
   rsCarPause: 'Pause seit {time}',
+  rsCarPauseAt: 'Pause · {place} · seit {time}',
   rsCarUnload: 'Angekommen – ausladen',
   towards: '→ {d}',
 };
@@ -539,6 +542,8 @@ const en: Record<Key, string> = {
   carBefore: 'Departs {when}',
   carRiding: 'On the way · {rest} left · arrives ≈ {time}',
   carPaused: 'Break since {time} · arrives ≈ {arr}',
+  carPausedAt: 'Break · {place} since {time} · arrives ≈ {arr}',
+  carPauseAuto: 'Break detected automatically',
   carArrived: 'Arrived {time}',
   carDone: '{done} of {total} km',
   carStart: 'Set off',
@@ -559,6 +564,7 @@ const en: Record<Key, string> = {
   rsCarDrive: 'On the way · {rest} left · {km} km',
   rsCarJam: 'Traffic jam – arrives ≈ {time}',
   rsCarPause: 'Break since {time}',
+  rsCarPauseAt: 'Break · {place} · since {time}',
   rsCarUnload: 'Arrived – unloading',
   towards: '→ {d}',
 };

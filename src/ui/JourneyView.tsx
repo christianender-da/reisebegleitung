@@ -2654,7 +2654,9 @@ function CarStatus({ trip, canEdit, onChanged }: { trip: AnyTrip; canEdit: boole
       : p.phase === 'riding'
         ? i.t('carRiding', { rest: dauer(restMin), time: i.time(p.arriveAt) })
         : p.phase === 'paused'
-          ? i.t('carPaused', { time: i.time(p.pausedSince!), arr: i.time(p.arriveAt) })
+          ? p.pausePlace
+            ? i.t('carPausedAt', { place: p.pausePlace, time: i.time(p.pausedSince!), arr: i.time(p.arriveAt) })
+            : i.t('carPaused', { time: i.time(p.pausedSince!), arr: i.time(p.arriveAt) })
           : i.t('carArrived', { time: i.time(p.arriveAt) });
   const km = (m: number) => Math.round(m / 1000);
   return (
@@ -2666,7 +2668,7 @@ function CarStatus({ trip, canEdit, onChanged }: { trip: AnyTrip; canEdit: boole
         <strong>{zeile}</strong>
       </p>
       <p class="rb-muted rb-small">
-        {[p.totalM ? i.t('carDone', { done: km(p.doneM), total: km(p.totalM) }) : '', p.pauseMin > 0 ? i.t('carPauseSum', { n: p.pauseMin }) : '', p.phase === 'arrived' ? '' : p.liveAt ? i.t('carLiveAt', { time: i.time(p.liveAt) }) : i.t('carEstimated')]
+        {[p.totalM ? i.t('carDone', { done: km(p.doneM), total: km(p.totalM) }) : '', p.pauseMin > 0 ? i.t('carPauseSum', { n: p.pauseMin }) : '', p.phase === 'paused' && p.pauseAuto ? i.t('carPauseAuto') : '', p.phase === 'arrived' ? '' : p.liveAt ? i.t('carLiveAt', { time: i.time(p.liveAt) }) : i.t('carEstimated')]
           .filter(Boolean)
           .join(' · ')}
       </p>

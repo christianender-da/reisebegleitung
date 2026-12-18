@@ -200,6 +200,14 @@ Ansicht, Teilen-Links, Betrachter, Ereignisse), nicht gespeichert. `carProgress(
 geplanten Abfahrt noch am Start (ohne „Losgefahren“), gilt die Reise als noch nicht losgefahren. Karte unterwegs: Ausschnitt ~20 km
 um das Auto, Knopf „Ganze Strecke“; Hinweis „Standort 12:08“ statt „geschätzt“.
 
+**Automatische Pause** (ab 0.24.0, nur mit `carPosition`): Steht das Auto – letzte Meldung ≥ 8 min alt (in Fahrt meldet ein iPhone
+etwa alle 5 min) oder langsamer als 2 m/s und ≥ 4 min alt – und liegt dort eine Rastanlage, ein Parkplatz oder eine Tankstelle,
+beginnt eine Pause ab der letzten Meldung („Pause · Rastanlage Reinhardshain Süd seit 09:36“, „automatisch erkannt“). Orte: zuerst
+die Rast- und Parkplätze der Autobahnen der Route (Autobahn GmbH, `verkehr.autobahn.de`, frei ohne Schlüssel, 1 Tag im Cache;
+die Route merkt sich ihre Autobahnen in `leg.roads`), sonst OpenStreetMap über Overpass (`overpassUrl`, 30 Tage im Cache, nach
+Fehlern 5 min Ruhe). Ohne solchen Ort (Stau, Ampel) keine Pause. Sie endet, sobald eine neue Meldung > 300 m entfernt oder schneller
+als 5 m/s ist; nach „Weiter“ von Hand beginnt am selben Halt keine neue. Der Pause-Knopf bleibt.
+
 **Neue Version** (ab 0.21.1): Die App schickt `X-App-Version` in jeder API-Antwort; `createJourneyApi(base, { onVersion: bleibAktuell(VERSION) })`
 lädt offene Seiten bei abweichender Version neu, sobald sie sichtbar sind und niemand etwas eingibt (keine zusätzlichen Anfragen).
 
