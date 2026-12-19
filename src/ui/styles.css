@@ -1727,6 +1727,27 @@
   stroke-width: 5;
 }
 
+/* Verkehr (ab 0.24.0): Stau rot, Baustelle/Störung orange, Sperrung dunkelrot */
+.rb-carline-stau {
+  stroke: #d9480f;
+  stroke-width: 6;
+}
+.rb-carline-stau-jam {
+  stroke: #e03131;
+}
+.rb-carline-stau-closure {
+  stroke: #862e2e;
+  stroke-dasharray: 6 4;
+}
+
+.rb-car-verkehr {
+  margin: 2px 0;
+  font-weight: 600;
+}
+.rb-car-stau {
+  color: #c92a2a;
+}
+
 .rb-carline-start {
   fill: var(--rb-on);
   stroke: #fff;

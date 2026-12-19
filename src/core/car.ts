@@ -3,7 +3,7 @@
  * (directModes=CAR, ohne Verkehrslage). Die Position unterwegs wird aus der Zeit geschätzt: gefahrene Zeit (ohne Pausen)
  * geteilt durch die Fahrzeit → Anteil der Strecke → Punkt auf der Linie.
  */
-import type { CarFix, CarPause, CarState, Journey, Leg } from './types.ts';
+import type { CarFix, CarJam, CarPause, CarState, CarTraffic, Journey, Leg } from './types.ts';
 
 export const isCarJourney = (j: Journey | undefined | null): boolean => !!j && j.legs.length === 1 && j.legs[0].mode === 'car';
 
@@ -34,7 +34,12 @@ export interface CarProgress {
   driveMin: number;
   /** Position stammt aus einer echten Messung (ab 0.23.0): Zeitpunkt der Messung; fehlt = aus der Zeit geschätzt */
   liveAt?: string;
+  /** Verkehrslage (ab 0.24.0) – nur in Fahrt mit echter Position und frischer Abfrage */
+  traffic?: { delayMin: number; inJam: boolean; next?: CarJam; source: string };
 }
+
+/** Verkehrsabfrage gilt so lange */
+export const CAR_TRAFFIC_MAX_AGE_MS = 15 * 60_000;
 
 /** echte Messung nur, wenn sie höchstens so alt ist und so nah an der Route liegt */
 export const CAR_FIX_MAX_AGE_MS = 20 * 60_000;
@@ -245,6 +250,13 @@ export function carProgress(j: Journey, now = Date.now()): CarProgress {
     }
     liveAt = car.pos!.at;
   }
+  // Verkehrslage (ab 0.24.0): Ankunft mit Stau statt im Tempo der Routenplanung
+  let traffic: CarProgress['traffic'];
+  const tr = car.traffic;
+  if (tr && liveAt && phase === 'riding' && now - ms(tr.at) <= CAR_TRAFFIC_MAX_AGE_MS && Number.isFinite(ms(tr.arriveAt))) {
+    arrive = Math.max(now, ms(tr.arriveAt));
+    traffic = { delayMin: tr.delayMin, inJam: tr.inJam, next: tr.jams.find((x) => x.delayMin >= 1 || x.kind === 'closure'), source: tr.source };
+  }
   return {
     phase,
     departAt: new Date(start).toISOString(),
@@ -260,6 +272,7 @@ export function carProgress(j: Journey, now = Date.now()): CarProgress {
     pauseMin: Math.round(pausedMs / 60_000),
     driveMin: Math.round(driveMs / 60_000),
     liveAt,
+    traffic,
   };
 }
 
@@ -346,6 +359,52 @@ export function pausePlacesFromOverpass(raw: unknown, at: { lat: number; lon: nu
   return out.map(({ d: _d, ...p }) => p);
 }
 
+/** Abfrage-URL TomTom Routing (Live-Verkehr) vom Standort zum Ziel; der Schlüssel kommt von der App */
+export function tomtomRouteUrl(from: { lat: number; lon: number }, to: { lat: number; lon: number }, key: string, base = 'https://api.tomtom.com'): string {
+  const c = (p: { lat: number; lon: number }) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`;
+  const q = new URLSearchParams({ key, traffic: 'true', sectionType: 'traffic', travelMode: 'car', routeType: 'fastest' });
+  return `${base}/routing/1/calculateRoute/${c(from)}:${c(to)}/json?${q}`;
+}
+
+const JAM_KIND: Record<string, CarJam['kind']> = { JAM: 'jam', ROAD_WORK: 'roadwork', ROAD_CLOSURE: 'closure' };
+/** so nah am Anfang eines Staus = steht/fährt im Stau */
+const IN_JAM_M = 300;
+
+/** TomTom-Antwort (calculateRoute mit sectionType=traffic) → Verkehrslage; null = unbrauchbar */
+export function trafficFromTomtom(raw: unknown, at: number): CarTraffic | null {
+  type Sec = { startPointIndex?: number; endPointIndex?: number; sectionType?: string; simpleCategory?: string; delayInSeconds?: number };
+  type Route = { summary?: { travelTimeInSeconds?: number; trafficDelayInSeconds?: number }; legs?: { points?: { latitude?: number; longitude?: number }[] }[]; sections?: Sec[] };
+  const r = (raw as { routes?: Route[] } | null)?.routes?.[0];
+  const travel = r?.summary?.travelTimeInSeconds;
+  if (!r || typeof travel !== 'number' || !Number.isFinite(travel)) return null;
+  const pts = (r.legs ?? []).flatMap((l) => l.points ?? []).filter((p) => typeof p.latitude === 'number' && typeof p.longitude === 'number').map((p) => [p.latitude!, p.longitude!] as [number, number]);
+  const cum = [0];
+  for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + distM(pts[k - 1], pts[k]));
+  const jams: CarJam[] = [];
+  for (const sec of r.sections ?? []) {
+    if (sec.sectionType !== 'TRAFFIC') continue;
+    const a = Math.max(0, Math.min(pts.length - 1, sec.startPointIndex ?? 0));
+    const b = Math.max(a, Math.min(pts.length - 1, sec.endPointIndex ?? a));
+    jams.push({
+      kind: JAM_KIND[sec.simpleCategory ?? ''] ?? 'other',
+      fromM: Math.round(cum[a] ?? 0),
+      lengthM: Math.round((cum[b] ?? 0) - (cum[a] ?? 0)),
+      delayMin: Math.round((sec.delayInSeconds ?? 0) / 60),
+      line: pts.length ? simplifyShape(pts.slice(a, b + 1), 40) : [],
+    });
+  }
+  jams.sort((x, y) => x.fromM - y.fromM);
+  const delay = r.summary?.trafficDelayInSeconds ?? 0;
+  return {
+    at: new Date(at).toISOString(),
+    arriveAt: new Date(at + travel * 1000).toISOString(),
+    delayMin: Math.max(0, Math.round(delay / 60)),
+    inJam: jams.some((x) => x.kind === 'jam' && x.fromM <= IN_JAM_M),
+    jams: jams.slice(0, 8),
+    source: 'TomTom',
+  };
+}
+
 /** Rast- und Parkplätze einer Autobahn (verkehr.autobahn.de …/services/parking_lorry) in der Nähe, nächster zuerst */
 export function pausePlacesFromAutobahn(raw: unknown, at: { lat: number; lon: number }, maxM = 600): PausePlace[] {
   type El = { subtitle?: string; coordinate?: { lat?: number | string; long?: number | string }; lorryParkingFeatureIcons?: { description?: string }[] };
@@ -403,6 +462,8 @@ export function pauseCandidate(j: Journey, now = Date.now()): boolean {
   if (at <= lastEnd) return false;
   const p = carProgress(j, now);
   if (p.phase !== 'riding' || !p.liveAt) return false;
+  // steht im Stau (TomTom) – auch neben einer Rastanlage keine Pause
+  if (p.traffic?.inJam) return false;
   if (p.totalM && (1 - p.fraction) * p.totalM < PAUSE_NOT_NEAR_DEST_M) return false;
   return true;
 }

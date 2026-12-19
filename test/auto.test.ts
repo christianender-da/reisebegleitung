@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { applyCarAction, carProgress, decodePolyline, endAutoPause, isCarJourney, pauseCandidate, pausePlacesFromAutobahn, pausePlacesFromOverpass, pausePlacesQuery, pointAt, simplifyShape, startAutoPause } from '../src/core/car.ts';
+import { applyCarAction, carProgress, decodePolyline, endAutoPause, isCarJourney, pauseCandidate, pausePlacesFromAutobahn, pausePlacesFromOverpass, pausePlacesQuery, pointAt, simplifyShape, startAutoPause, tomtomRouteUrl, trafficFromTomtom } from '../src/core/car.ts';
 import { motisCarJourney, motisPlaceHit } from '../src/core/motis.ts';
 import { createJourneyService, refreshDue } from '../src/server/service.ts';
 import type { TripRecord, TripStore } from '../src/server/store.ts';
@@ -326,4 +326,86 @@ test('Service: Halt an Rastanlage → Pause gespeichert (ohne Position), ein Ove
   assert.equal(calls, 2);
   assert.equal(saved.length, n);
   assert.equal(carProgress(w.journey, now).phase, 'riding');
+});
+
+// ---------- Verkehrslage TomTom (0.24.0) ----------
+
+/** Antwort wie TomTom calculateRoute: Punkte alle ~1,1 km nach Norden, Stau ab Punkt a bis b */
+const tomtom = (travelS: number, delayS: number, secs: { a: number; b: number; cat: string; delay: number }[]) => ({
+  routes: [
+    {
+      summary: { lengthInMeters: 22000, travelTimeInSeconds: travelS, trafficDelayInSeconds: delayS },
+      legs: [{ points: Array.from({ length: 21 }, (_, k) => ({ latitude: 50 + k * 0.01, longitude: 8.6 })) }],
+      sections: [{ startPointIndex: 0, endPointIndex: 20, sectionType: 'TRAVEL_MODE', travelMode: 'car' }, ...secs.map((x) => ({ startPointIndex: x.a, endPointIndex: x.b, sectionType: 'TRAFFIC', simpleCategory: x.cat, delayInSeconds: x.delay, magnitudeOfDelay: 2 }))],
+    },
+  ],
+});
+
+test('TomTom: Abfrage-URL und Auswertung (Ankunft, Verzögerung, Staus nach Abstand, im Stau)', () => {
+  const u = new URL(tomtomRouteUrl({ lat: 50, lon: 8.6 }, { lat: 51.36, lon: 12.11 }, 'SCHLUESSEL'));
+  assert.equal(u.pathname, '/routing/1/calculateRoute/50.00000,8.60000:51.36000,12.11000/json');
+  assert.equal(u.searchParams.get('traffic'), 'true');
+  assert.equal(u.searchParams.get('sectionType'), 'traffic');
+  assert.equal(u.searchParams.get('key'), 'SCHLUESSEL');
+  const at = Date.parse('2026-12-19T10:00:00Z');
+  const t = trafficFromTomtom(tomtom(3600, 720, [{ a: 10, b: 14, cat: 'ROAD_WORK', delay: 60 }, { a: 4, b: 6, cat: 'JAM', delay: 600 }]), at)!;
+  assert.equal(t.arriveAt, '2026-12-19T11:00:00.000Z');
+  assert.equal(t.delayMin, 12);
+  assert.equal(t.inJam, false);
+  assert.deepEqual(t.jams.map((x) => [x.kind, Math.round(x.fromM / 1000), Math.round(x.lengthM / 1000), x.delayMin]), [
+    ['jam', 4, 2, 10],
+    ['roadwork', 11, 4, 1],
+  ]);
+  assert.ok(t.jams[0].line.length >= 2);
+  assert.equal(trafficFromTomtom(tomtom(3600, 300, [{ a: 0, b: 3, cat: 'JAM', delay: 300 }]), at)!.inJam, true);
+  assert.equal(trafficFromTomtom({ error: 'x' }, at), null);
+});
+
+test('Verkehrslage: Ankunft mit Stau, Stau-Szene nur im Stau, keine automatische Pause im Stau, alte Abfrage zählt nicht', () => {
+  const now = Date.now();
+  const j = fahrt(0.4, 1, now, 20);
+  const ohne = carProgress(j, now);
+  const traffic = { ...trafficFromTomtom(tomtom(3600, 900, [{ a: 0, b: 2, cat: 'JAM', delay: 900 }]), now - 60_000)! };
+  const mit = carProgress({ ...j, car: { ...j.car!, traffic } }, now);
+  assert.equal(mit.arriveAt, new Date(now - 60_000 + 3600_000).toISOString());
+  assert.notEqual(mit.arriveAt, ohne.arriveAt);
+  assert.equal(mit.traffic?.inJam, true);
+  assert.equal(mit.traffic?.delayMin, 15);
+  const alt = carProgress({ ...j, car: { ...j.car!, traffic: { ...traffic, at: new Date(now - 20 * 60_000).toISOString() } } }, now);
+  assert.equal(alt.traffic, undefined);
+  assert.equal(alt.arriveAt, ohne.arriveAt);
+  // Halt neben Rastanlage, aber im Stau → keine Pause
+  const steht = fahrt(0.4, 9, now, 0);
+  assert.equal(pauseCandidate(steht, now), true);
+  assert.equal(pauseCandidate({ ...steht, car: { ...steht.car!, traffic: { ...traffic, at: new Date(now).toISOString() } } }, now), false);
+});
+
+test('Service: TomTom höchstens einmal je 5 min und Reise, Verkehr nicht gespeichert; ohne Schlüssel kein Abruf', async () => {
+  const now = Date.now();
+  const j = fahrt(0.4, 1, now, 25);
+  const { pos: fix, ...car } = j.car!;
+  let rec: TripRecord = { id: 't2', scope: 's', owner: 'o', ticket: 'flex' as never, dticket: false, plannedJourney: { ...j, car }, journey: { ...j, car }, departAt: j.legs[0].from.plannedDeparture!, arriveAt: j.legs[0].to.plannedArrival!, refreshedAt: null, createdAt: new Date(now).toISOString(), boarding: { checkedIn: [], missed: [] } as never, alternatives: null };
+  const saved: Journey[] = [];
+  const store = new Proxy({} as TripStore, {
+    get: (_t, k) => (k === 'list' ? async () => [rec] : k === 'updateLive' ? async (_i: string, jj: Journey) => void saved.push(jj) : async () => undefined),
+  });
+  const urls: string[] = [];
+  const fakeFetch = (async (url: string) => {
+    urls.push(String(url));
+    return new Response(JSON.stringify(tomtom(1800, 600, [{ a: 3, b: 5, cat: 'JAM', delay: 600 }])));
+  }) as typeof fetch;
+  const mk = (traffic?: { tomtomKey: string }) => createJourneyService({ store, userAgent: 'test/1', client: {} as never, cache: null, fetch: fakeFetch, vehicle: false, carPosition: async () => fix!, traffic });
+  const service = mk({ tomtomKey: 'K' });
+  const [v] = await service.trips('s');
+  await service.trips('s');
+  assert.equal(urls.length, 1);
+  assert.match(urls[0], /^https:\/\/api\.tomtom\.com\/routing\/1\/calculateRoute\/.*key=K/);
+  const cp = carProgress(v.journey, now);
+  assert.equal(cp.traffic?.delayMin, 10);
+  assert.equal(cp.traffic?.next?.kind, 'jam');
+  assert.equal(saved.length, 0, 'nichts gespeichert');
+  urls.length = 0;
+  await mk().trips('s');
+  assert.equal(urls.length, 0);
+  rec = { ...rec };
 });

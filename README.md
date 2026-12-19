@@ -208,6 +208,12 @@ die Route merkt sich ihre Autobahnen in `leg.roads`), sonst OpenStreetMap über 
 Fehlern 5 min Ruhe). Ohne solchen Ort (Stau, Ampel) keine Pause. Sie endet, sobald eine neue Meldung > 300 m entfernt oder schneller
 als 5 m/s ist; nach „Weiter“ von Hand beginnt am selben Halt keine neue. Der Pause-Knopf bleibt.
 
+**Verkehrslage** (ab 0.24.0, nur mit `carPosition`): `createJourneyService({ traffic: { tomtomKey } })` – TomTom-Schlüssel mit
+„Routing API“ (developer.tomtom.com, ohne Kreditkarte). In Fahrt höchstens alle 5 min je Reise eine Abfrage vom Standort zum Ziel
+mit Live-Verkehr (`calculateRoute`, `traffic=true`, `sectionType=traffic`): Ankunft mit Stau, „+12 min Verkehr“, nächste Störung
+(„Stau in 8 km (3 km, +10 min)“, Baustelle, Sperrung), Staus rot auf der Karte; liegt das Auto in einem Stauabschnitt: „Im Stau“,
+Reiseszene Stau und keine automatische Pause. Nicht gespeichert; Abfragen älter als 15 min zählen nicht. Ohne Schlüssel wie bisher.
+
 **Neue Version** (ab 0.21.1): Die App schickt `X-App-Version` in jeder API-Antwort; `createJourneyApi(base, { onVersion: bleibAktuell(VERSION) })`
 lädt offene Seiten bei abweichender Version neu, sobald sie sichtbar sind und niemand etwas eingibt (keine zusätzlichen Anfragen).
 

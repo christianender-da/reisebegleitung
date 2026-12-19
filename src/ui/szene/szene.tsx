@@ -196,7 +196,7 @@ function autoSzene(j: Journey, now: number): Szene {
     return { art: 'auto', zustand: min > AUTO_BELADEN_MIN ? 'schlaeft' : 'beladen', zeit: p.departAt, min: bis(p.departAt), dach };
   }
   if (p.phase === 'paused') return { art: 'auto', zustand: 'pause', zeit: p.pausedSince!, km, dach, halt: p.pausePlace };
-  if (p.phase === 'riding') return { art: 'auto', zustand: 'fahrt', zeit: p.arriveAt, min: bis(p.arriveAt), km, dach };
+  if (p.phase === 'riding') return { art: 'auto', zustand: p.traffic?.inJam ? 'stau' : 'fahrt', zeit: p.arriveAt, min: bis(p.arriveAt), km, dach };
   if (now < ms(p.arriveAt) + AUTO_ENTLADEN_MIN * 60_000) return { art: 'auto', zustand: 'entladen', zeit: p.arriveAt, dach };
   // danach schläft das Auto (statt Depot), solange die Reise in der Liste steht (Wunsch Christian 2026-12-18)
   return { art: 'auto', zustand: 'schlaeft', zeit: '' };

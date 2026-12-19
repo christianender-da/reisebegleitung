@@ -23,6 +23,7 @@ import {
   TRANSITOUS_SOURCES,
   transfers as transfersOf,
   type Journey,
+  type CarJam,
   type Leg,
   type Mode,
   type StopHit,
@@ -2536,7 +2537,7 @@ const merc = (p: [number, number], z: number): [number, number] => {
  * keine Zusatzbibliothek), darüber die Strecke, gefahrener Teil farbig, Auto an der geschätzten Position.
  * Kacheln kommen direkt vom Kachelserver (die App muss ihn in img-src erlauben); tiles = null → nur Linie.
  */
-function CarLine({ leg, fraction = 0, pos }: { leg: Leg; fraction?: number; pos?: [number, number] }) {
+function CarLine({ leg, fraction = 0, pos, jams }: { leg: Leg; fraction?: number; pos?: [number, number]; jams?: CarJam[] }) {
   const { tiles = OSM_TILES, i } = useContext(Ctx);
   const ref = useRef<HTMLDivElement>(null);
   // unterwegs (Auto auf der Karte): Ausschnitt ~20 km um das Auto, sonst ganze Strecke (ab 0.23.0; Rückmeldung 2026-12-18:
@@ -2603,6 +2604,11 @@ function CarLine({ leg, fraction = 0, pos }: { leg: Leg; fraction?: number; pos?
       <svg class="rb-carline" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${leg.from.stop.name} → ${leg.to.stop.name}`}>
         <polyline points={str(all)} class="rb-carline-rest" />
         {fraction > 0 && <polyline points={str(done)} class="rb-carline-done" />}
+        {jams
+          ?.filter((x) => x.line.length >= 2)
+          .map((x, n) => (
+            <polyline points={str(x.line.map((q) => ((r) => [r[0] - left, r[1] - top] as [number, number])(merc(q, z))))} class={`rb-carline-stau rb-carline-stau-${x.kind}`} key={n} />
+          ))}
         <circle cx={a[0]} cy={a[1]} r="6" class="rb-carline-start" />
         <circle cx={b[0]} cy={b[1]} r="6" class="rb-carline-ziel" />
         {auto && (
@@ -2659,6 +2665,25 @@ function CarStatus({ trip, canEdit, onChanged }: { trip: AnyTrip; canEdit: boole
             : i.t('carPaused', { time: i.time(p.pausedSince!), arr: i.time(p.arriveAt) })
           : i.t('carArrived', { time: i.time(p.arriveAt) });
   const km = (m: number) => Math.round(m / 1000);
+  // Verkehrslage (ab 0.24.0, nur mit echter Position und Verkehrsquelle der App)
+  const tr = p.traffic;
+  const vorne = tr?.next && !(tr.inJam && tr.next.kind === 'jam' && tr.next.fromM <= 300) ? tr.next : undefined;
+  const verkehr = tr
+    ? [
+        tr.inJam ? i.t('carInJam') : '',
+        tr.delayMin > 0 ? i.t('carDelay', { n: tr.delayMin }) : '',
+        vorne
+          ? i.t(vorne.delayMin > 0 ? 'carJamAhead' : 'carJamAheadNoDelay', {
+              kind: i.t(`jamKind_${vorne.kind}`),
+              km: Math.max(1, km(vorne.fromM)),
+              len: Math.max(1, km(vorne.lengthM)),
+              n: vorne.delayMin,
+            })
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
   return (
     <div class="rb-car">
       <p class="rb-car-line">
@@ -2667,12 +2692,13 @@ function CarStatus({ trip, canEdit, onChanged }: { trip: AnyTrip; canEdit: boole
         </span>{' '}
         <strong>{zeile}</strong>
       </p>
+      {verkehr && <p class={`rb-small rb-car-verkehr${tr?.inJam || (tr?.delayMin ?? 0) >= 5 ? ' rb-car-stau' : ''}`}>{verkehr}</p>}
       <p class="rb-muted rb-small">
-        {[p.totalM ? i.t('carDone', { done: km(p.doneM), total: km(p.totalM) }) : '', p.pauseMin > 0 ? i.t('carPauseSum', { n: p.pauseMin }) : '', p.phase === 'paused' && p.pauseAuto ? i.t('carPauseAuto') : '', p.phase === 'arrived' ? '' : p.liveAt ? i.t('carLiveAt', { time: i.time(p.liveAt) }) : i.t('carEstimated')]
+        {[p.totalM ? i.t('carDone', { done: km(p.doneM), total: km(p.totalM) }) : '', p.pauseMin > 0 ? i.t('carPauseSum', { n: p.pauseMin }) : '', p.phase === 'paused' && p.pauseAuto ? i.t('carPauseAuto') : '', p.phase === 'arrived' ? '' : p.liveAt ? i.t('carLiveAt', { time: i.time(p.liveAt) }) : i.t('carEstimated'), tr ? i.t('carTrafficSource', { src: tr.source }) : '']
           .filter(Boolean)
           .join(' · ')}
       </p>
-      <CarLine leg={leg} fraction={p.fraction} pos={p.phase === 'arrived' ? undefined : p.pos} />
+      <CarLine leg={leg} fraction={p.fraction} pos={p.phase === 'arrived' ? undefined : p.pos} jams={tr ? j.car?.traffic?.jams : undefined} />
       {canEdit && api.car && (
         <div class="rb-row rb-wrap">
           {p.phase === 'before' && (

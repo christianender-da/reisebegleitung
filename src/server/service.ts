@@ -34,6 +34,10 @@ import {
   pausePlacesFromAutobahn,
   pausePlacesFromOverpass,
   pausePlacesQuery,
+  carProgress,
+  tomtomRouteUrl,
+  trafficFromTomtom,
+  type CarTraffic,
   startAutoPause,
   type PausePlace,
   CAR_ACTIONS,
@@ -139,6 +143,11 @@ export interface JourneyServiceOptions {
    * Die App entscheidet, für wen (owner/scope) sie eine Position hat.
    */
   carPosition?: (trip: { owner: string; scope: string }) => Promise<CarFix | null>;
+  /**
+   * Verkehrslage für Autoreisen (ab 0.24.0, nur zusammen mit carPosition): TomTom-Schlüssel mit „Routing API“. In Fahrt höchstens
+   * alle 5 min je Reise eine Abfrage vom Standort zum Ziel (Ankunft mit Stau, Staus auf der Strecke, „steht im Stau“).
+   */
+  traffic?: { tomtomKey: string; baseUrl?: string };
 }
 
 export interface TripEvent {
@@ -407,6 +416,8 @@ export function createJourneyService(opts: JourneyServiceOptions) {
   const cache = opts.cache === undefined ? defaultCache() : opts.cache;
   const store = opts.store;
   const key = (path: string) => new Request(`https://cache.internal/reisebegleitung/${path}`);
+  /** ohne Cache (Tests, lokal): Verkehrslage je Reise und 5-min-Fenster */
+  const memoryTraffic = new Map<string, { bucket: number; value: CarTraffic | null }>();
   // ohne Cache-API (z. B. Tests): Suchergebnisse im Speicher
   const memory = new Map<string, Journey[]>();
   const vapidJwk = parseVapidJwk(opts.push?.privateJwk);
@@ -604,8 +615,36 @@ export function createJourneyService(opts: JourneyServiceOptions) {
     if (t < Date.parse(r.departAt) - 3 * 3600_000 || t > Date.parse(r.arriveAt) + 3600_000) return r;
     const pos = await opts.carPosition({ owner: r.owner, scope: r.scope }).catch(() => null);
     if (!pos) return r;
-    const mit: TripRecord = { ...r, journey: { ...r.journey, car: { ...(r.journey.car ?? { pauses: [] }), pos } } };
+    let mit: TripRecord = { ...r, journey: { ...r.journey, car: { ...(r.journey.car ?? { pauses: [] }), pos } } };
+    const traffic = await trafficFor(mit, t).catch(() => null);
+    if (traffic) mit = { ...mit, journey: { ...mit.journey, car: { ...mit.journey.car!, traffic } } };
     return autoPause(mit, t).catch(() => mit);
+  }
+
+  /** Verkehrslage (TomTom) für eine Autoreise in Fahrt mit echter Position; je Reise 5 min im Cache */
+  async function trafficFor(r: TripRecord, t: number): Promise<CarTraffic | null> {
+    const tt = opts.traffic;
+    if (!tt?.tomtomKey) return null;
+    const p = carProgress(r.journey, t);
+    if (p.phase !== 'riding' || !p.liveAt) return null;
+    const to = r.journey.legs[0].to.stop;
+    const fix = r.journey.car!.pos!;
+    if (typeof to.lat !== 'number' || typeof to.lon !== 'number') return null;
+    const bucket = Math.floor(t / 300_000);
+    const k = key(`traffic/${r.id}/${bucket}`);
+    const hit = cache ? await cache.match(k) : undefined;
+    if (hit) return (await hit.json()) as CarTraffic | null;
+    if (!cache && memoryTraffic.get(r.id)?.bucket === bucket) return memoryTraffic.get(r.id)!.value;
+    let value: CarTraffic | null = null;
+    try {
+      const res = await (opts.fetch ?? fetch)(tomtomRouteUrl(fix, { lat: to.lat, lon: to.lon }, tt.tomtomKey, tt.baseUrl), { headers: { 'User-Agent': opts.userAgent, Accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
+      if (res.ok) value = trafficFromTomtom(await res.json(), t);
+    } catch {
+      value = null;
+    }
+    if (cache) await cache.put(k, new Response(JSON.stringify(value), { headers: { 'Cache-Control': 'max-age=300' } }));
+    else memoryTraffic.set(r.id, { bucket, value });
+    return value;
   }
 
   /** Automatische Pause (ab 0.24.0): an Rastanlage/Tankstelle beginnen, beim Weiterfahren beenden; gespeichert ohne Position */
@@ -617,7 +656,7 @@ export function createJourneyService(opts: JourneyServiceOptions) {
       if (place) next = startAutoPause(r.journey, place, t);
     }
     if (!next) return r;
-    const { pos, ...car } = next.car!;
+    const { pos: _pos, traffic: _traffic, ...car } = next.car!;
     const saved: Journey = { ...next, car };
     const arriveAt = next.legs[0].to.arrival ?? r.arriveAt;
     await store.updateLive(r.id, saved, arriveAt, r.refreshedAt ?? new Date(t).toISOString());

@@ -93,6 +93,32 @@ export interface CarState {
   roof?: 'open' | 'closed';
   /** echte Position (ab 0.23.0): von der App beim Abruf angehängt (z. B. iPhone über Home Assistant), nicht gespeichert */
   pos?: CarFix;
+  /** Verkehrslage ab der echten Position (ab 0.24.0, TomTom): beim Abruf angehängt, nicht gespeichert */
+  traffic?: CarTraffic;
+}
+
+/** Verkehrslage auf dem Rest der Strecke (Abfrage vom gemessenen Standort zum Ziel) */
+export interface CarTraffic {
+  /** Zeitpunkt der Abfrage (ISO) */
+  at: string;
+  /** Ankunft mit Verkehr (ISO) */
+  arriveAt: string;
+  /** Verzögerung durch Verkehr in Minuten */
+  delayMin: number;
+  /** Auto steht/fährt gerade in einem Stau */
+  inJam: boolean;
+  /** Abschnitte mit Verkehrsstörung, nächster zuerst; fromM = Abstand ab Standort */
+  jams: CarJam[];
+  source: string;
+}
+
+export interface CarJam {
+  kind: 'jam' | 'roadwork' | 'closure' | 'other';
+  fromM: number;
+  lengthM: number;
+  delayMin: number;
+  /** Verlauf für die Karte [lat, lon] (vereinfacht) */
+  line: [number, number][];
 }
 
 /** gemessene Position des Autos */
