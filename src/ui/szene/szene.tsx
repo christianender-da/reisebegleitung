@@ -377,39 +377,40 @@ function saisonNachMonat(): Saison {
   return m >= 5 && m <= 7 ? 'sommer' : 'winter';
 }
 
-/** Gruppen des Demomodus (ab 0.25.0): zum Springen, Reihenfolge wie im Katalog */
-export type DemoGruppe = 'depot' | 'bahn' | 'tram' | 'bus' | 'unterwegs' | 'auto';
-export const DEMO_GRUPPEN: DemoGruppe[] = ['depot', 'bahn', 'tram', 'bus', 'unterwegs', 'auto'];
+/**
+ * Kategorien des Demomodus (ab 0.25.1, Wunsch Christian 2026-12-19): Person › Jahreszeit › ÖP(N)V/Zug bzw. Auto. Die Pfeile
+ * blättern nur innerhalb der Kategorie; das Depot mit dem schlafenden Auto gehört zu beiden.
+ */
+export type DemoKategorie = 'oepnv' | 'auto';
+export const DEMO_KATEGORIEN: DemoKategorie[] = ['oepnv', 'auto'];
 
 export interface DemoSzene {
-  gruppe: DemoGruppe;
+  kategorie: DemoKategorie;
   s: Szene;
 }
 
 /**
- * Alle Szenen zum Durchschalten (Demomodus, nur Admin, nur dieses Gerät), nach Gruppen. Jahreszeit und Figur stellt der Demomodus
- * separat um (Schalter ☀️/❄️ und eigene Figur/Alex) – so ist jedes Bild erreichbar, ohne dass die Liste sich vervierfacht
- * (Hinweis Christian 2026-12-19: im Winter fehlten die Sommerbilder, Alex, Depot mit Auto und die Koffer an Tram/Bus).
+ * Alle Szenen zum Durchschalten (Demomodus, nur Admin, nur dieses Gerät), nach Kategorie. Person (eigene Figur/Alex) und Jahreszeit
+ * stellt der Demomodus separat um – so ist jedes Bild erreichbar, ohne dass die Liste sich vervierfacht (Hinweis Christian 2026-12-19:
+ * im Winter fehlten die Sommerbilder, Alex, Depot mit Auto und die Koffer an Tram/Bus).
  */
 export function demoKatalog(now = Date.now()): DemoSzene[] {
   const in8 = new Date(now + 8 * 60_000).toISOString();
   const in2 = new Date(now + 2 * 60_000).toISOString();
-  const out: DemoSzene[] = [
-    { gruppe: 'depot', s: { art: 'depot' } },
-    { gruppe: 'depot', s: { art: 'depot', mitAuto: true } },
-  ];
+  const oe: Szene[] = [{ art: 'depot' }, { art: 'depot', mitAuto: true }];
   const warten: Record<Ort, [string, string]> = { bahn: ['RE 60', 'Frankfurt (Main) Hbf'], tram: ['8', 'Alsbach'], bus: ['K55', 'Ober-Ramstadt'] };
   for (const ort of ['bahn', 'tram', 'bus'] as Ort[]) {
     // Koffer (längere Reise) gibt es nur für die eigene Figur; bei Alex sieht die Szene gleich aus
-    out.push({ gruppe: ort, s: { art: 'fussweg', ort, abfahrt: in8, min: 8 } }, { gruppe: ort, s: { art: 'fussweg', ort, abfahrt: in8, min: 8, koffer: true } });
+    oe.push({ art: 'fussweg', ort, abfahrt: in8, min: 8 }, { art: 'fussweg', ort, abfahrt: in8, min: 8, koffer: true });
     const gleis = ort === 'bahn' ? '7' : undefined;
-    out.push({ gruppe: ort, s: { art: 'bahnsteig', ort, gleis, linie: warten[ort][0], ziel: warten[ort][1], abfahrt: in2, min: 2, koffer: true, gruppe: null } });
-    for (const g of [null, ...ORT[ort].gruppen]) out.push({ gruppe: ort, s: { art: 'bahnsteig', ort, gleis, linie: warten[ort][0], ziel: warten[ort][1], abfahrt: in2, min: 2, gruppe: g } });
+    oe.push({ art: 'bahnsteig', ort, gleis, linie: warten[ort][0], ziel: warten[ort][1], abfahrt: in2, min: 2, koffer: true, gruppe: null });
+    for (const g of [null, ...ORT[ort].gruppen]) oe.push({ art: 'bahnsteig', ort, gleis, linie: warten[ort][0], ziel: warten[ort][1], abfahrt: in2, min: 2, gruppe: g });
   }
   const halte: Record<Fahrzeug, string> = { fernverkehr: 'Frankfurt (Main) Flughafen', nahverkehr: 'Langen (Hess)', tram: 'Luisenplatz', bus: 'Bahnhof' };
-  for (const fz of Object.keys(GRUPPEN) as Fahrzeug[]) for (const g of [null, ...GRUPPEN[fz]]) out.push({ gruppe: 'unterwegs', s: { art: 'fahrt', fz, halt: halte[fz], gruppe: g, faehrt: true } });
+  for (const fz of Object.keys(GRUPPEN) as Fahrzeug[]) for (const g of [null, ...GRUPPEN[fz]]) oe.push({ art: 'fahrt', fz, halt: halte[fz], gruppe: g, faehrt: true });
   const in3h = new Date(now + 3 * 3600_000).toISOString();
   const auto: Szene[] = [
+    { art: 'depot', mitAuto: true },
     { art: 'auto', zustand: 'schlaeft', zeit: new Date(now + 90 * 60_000).toISOString(), min: 90 },
     { art: 'auto', zustand: 'beladen', zeit: in8, min: 8 },
     { art: 'auto', zustand: 'fahrt', zeit: in3h, min: 180, km: 280, dach: 'zu' },
@@ -420,11 +421,10 @@ export function demoKatalog(now = Date.now()): DemoSzene[] {
     { art: 'auto', zustand: 'entladen', zeit: new Date(now - 3 * 60_000).toISOString() },
     { art: 'auto', zustand: 'schlaeft', zeit: '' },
   ];
-  for (const a of auto) out.push({ gruppe: 'auto', s: a });
-  return out;
+  return [...oe.map((s): DemoSzene => ({ kategorie: 'oepnv', s })), ...auto.map((s): DemoSzene => ({ kategorie: 'auto', s }))];
 }
 
-/** Nur die Szenen (bis 0.24.x die Demo-Liste) */
+/** Nur die Szenen (bis 0.24.x die Demo-Liste; das Depot mit Auto steht hier zweimal) */
 export function demoSzenen(now = Date.now()): Szene[] {
   return demoKatalog(now).map((d) => d.s);
 }
@@ -438,57 +438,86 @@ const hatEigene = (bilder?: Record<string, string>) => !!bilder && Object.keys(b
 /** Zustand des Demomodus, gemeinsam für die Szene rechts (breit) und unter der Reise (schmal) */
 function useDemo(saisonVorgabe?: Saison) {
   const katalog = useMemo(() => demoKatalog(), []);
+  const [kat, setKat] = useState<DemoKategorie>('oepnv');
   const [pos, setPos] = useState<number | null>(null);
   const [saison, setSaison] = useState<Saison | null>(null);
   const [alex, setAlex] = useState(false);
-  const n = katalog.length;
+  const liste = useMemo(() => katalog.filter((d) => d.kategorie === kat).map((d) => d.s), [katalog, kat]);
+  const n = liste.length;
   return {
     an: pos !== null,
-    pos,
+    /** Position in der Kategorie (0-basiert) */
+    pos: pos ?? 0,
     n,
-    eintrag: pos === null ? null : katalog[pos],
+    szene: pos === null ? null : liste[Math.min(pos, n - 1)],
+    kat,
     saison: saison ?? saisonVorgabe ?? saisonNachMonat(),
     alex,
     start: () => setPos(0),
     stop: () => setPos(null),
     vor: () => setPos(((pos ?? -1) + 1) % n),
     zurueck: () => setPos(((pos ?? 0) + n - 1) % n),
-    gruppe: (g: DemoGruppe) => setPos(Math.max(0, katalog.findIndex((d) => d.gruppe === g))),
-    /** Nummer innerhalb der Gruppe und deren Größe */
-    inGruppe: (): [number, number] => {
-      if (pos === null) return [0, 0];
-      const g = katalog[pos].gruppe;
-      const alle = katalog.filter((d) => d.gruppe === g);
-      return [katalog.slice(0, pos + 1).filter((d) => d.gruppe === g).length, alle.length];
+    setKat: (k: DemoKategorie) => {
+      if (k === kat) return;
+      setKat(k);
+      setPos(0);
     },
-    umSaison: () => setSaison((saison ?? saisonVorgabe ?? saisonNachMonat()) === 'winter' ? 'sommer' : 'winter'),
-    umFigur: () => setAlex(!alex),
+    setSaison: (s: Saison) => setSaison(s),
+    setAlex,
   };
 }
 type Demo = ReturnType<typeof useDemo>;
 
-/** Zweite Zeile des Demomodus: Gruppe wählen, Jahreszeit, Figur (Text der Gruppe = Position darin, Pfeile bleiben fest) */
+/** Umschalter aus zwei Knöpfen (aktiver hervorgehoben) */
+function Wahl<T extends string>({ label, wert, optionen, setze }: { label: string; wert: T; optionen: [T, string, string?][]; setze: (v: T) => void }) {
+  return (
+    <span class="rs-wahl" role="group" aria-label={label}>
+      {optionen.map(([v, text, titel]) => (
+        <button key={v} type="button" class={v === wert ? 'an' : undefined} aria-pressed={v === wert} title={titel} aria-label={titel} onClick={() => setze(v)}>
+          {text}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+/** Demo-Einstellungen in der Reihenfolge Person › Jahreszeit › Kategorie, dahinter die Position in der Kategorie */
 function DemoOptionen({ d, t, eigene }: { d: Demo; t: ReturnType<typeof i18n>['t']; eigene: boolean }) {
-  if (!d.eintrag) return null;
-  const [k, alle] = d.inGruppe();
+  if (!d.an) return null;
   return (
     <div class="rs-demo-opt">
-      <select aria-label={t('rsDemoGroup')} value={d.eintrag.gruppe} onChange={(e) => d.gruppe((e.target as HTMLSelectElement).value as DemoGruppe)}>
-        {DEMO_GRUPPEN.map((g) => (
-          <option key={g} value={g}>
-            {t(`rsDemoG_${g}`)}
-          </option>
-        ))}
-      </select>
-      <span class="rs-demo-k">{k}/{alle}</span>
-      <button type="button" aria-label={t('rsDemoSeason')} onClick={d.umSaison}>
-        {d.saison === 'winter' ? '❄️' : '☀️'}
-      </button>
       {eigene && (
-        <button type="button" aria-pressed={d.alex} onClick={d.umFigur}>
-          {d.alex ? 'Alex' : t('rsDemoOwn')}
-        </button>
+        <Wahl
+          label={t('rsDemoPerson')}
+          wert={d.alex ? 'alex' : 'eigene'}
+          optionen={[
+            ['eigene', t('rsDemoOwn')],
+            ['alex', 'Alex'],
+          ]}
+          setze={(v) => d.setAlex(v === 'alex')}
+        />
       )}
+      <Wahl
+        label={t('rsDemoSeason')}
+        wert={d.saison}
+        optionen={[
+          ['sommer', '☀️', t('rsDemoSummer')],
+          ['winter', '❄️', t('rsDemoWinter')],
+        ]}
+        setze={d.setSaison}
+      />
+      <Wahl
+        label={t('rsDemoCategory')}
+        wert={d.kat}
+        optionen={[
+          ['oepnv', '🚆', t('rsDemoK_oepnv')],
+          ['auto', '🚗', t('rsDemoK_auto')],
+        ]}
+        setze={d.setKat}
+      />
+      <span class="rs-demo-k">
+        {d.pos + 1}/{d.n}
+      </span>
     </div>
   );
 }
@@ -740,7 +769,7 @@ export function MitSzene({ data, scope, demoErlaubt = false, klasse = '', lang =
           <TravelScene
             data={data}
             scope={scope}
-            demo={demo.eintrag?.s ?? null}
+            demo={demo.szene}
             lang={lang}
             figurFuer={demo.an && demo.alex ? nurAlex : figurFuer}
             saison={demo.an ? demo.saison : saison}
@@ -884,7 +913,7 @@ export function SzeneUnten() {
               <TravelScene
                 data={p.data}
                 scope={p.scope}
-                demo={demo.eintrag?.s ?? null}
+                demo={demo.szene}
                 lang={p.lang}
                 figurFuer={demo.an && demo.alex ? nurAlex : p.figurFuer}
                 saison={demo.an ? demo.saison : p.saison}
