@@ -29,6 +29,17 @@ import {
   type ViewerMarks,
   type ViewerStatus,
   applyCarAction,
+  endAutoPause,
+  pauseCandidate,
+  pausePlacesFromAutobahn,
+  pausePlacesFromOverpass,
+  pausePlacesQuery,
+  carProgress,
+  tomtomRouteUrl,
+  trafficFromTomtom,
+  type CarTraffic,
+  startAutoPause,
+  type PausePlace,
   CAR_ACTIONS,
   type CarAction,
   type CarFix,
@@ -74,7 +85,7 @@ import {
   type WikiProfile,
 } from '../core/index.ts';
 import { createVehicleLookup, type SequenceQuery } from './vehicle.ts';
-import { createStationLookup, type StationQuery } from './station.ts';
+import { createStationLookup, OVERPASS_URL, type StationQuery } from './station.ts';
 import { OSM_SOURCE, type NearbyView, type StationView } from '../core/station.ts';
 import type { CacheLike, GrantRecord, StoredAlternatives, TripRecord, TripStore } from './store.ts';
 import { parseVapidJwk, sendPush, validSubscription, vapidPublicKey, type VapidConfig } from './webpush.ts';
@@ -132,6 +143,11 @@ export interface JourneyServiceOptions {
    * Die App entscheidet, für wen (owner/scope) sie eine Position hat.
    */
   carPosition?: (trip: { owner: string; scope: string }) => Promise<CarFix | null>;
+  /**
+   * Verkehrslage für Autoreisen (ab 0.24.0, nur zusammen mit carPosition): TomTom-Schlüssel mit „Routing API“. In Fahrt höchstens
+   * alle 5 min je Reise eine Abfrage vom Standort zum Ziel (Ankunft mit Stau, Staus auf der Strecke, „steht im Stau“).
+   */
+  traffic?: { tomtomKey: string; baseUrl?: string };
 }
 
 export interface TripEvent {
@@ -233,6 +249,8 @@ export function errorCode(e: unknown): string {
 
 const TRIP_FRESH_S = 60;
 const TRIP_STALE_S = 7200;
+/** Verkehrsdaten der Autobahn GmbH (frei, ohne Schlüssel) */
+const AUTOBAHN_API = 'https://verkehr.autobahn.de/o/autobahn';
 const PLAN_TTL_S = 1800;
 const VISIBLE_AFTER_ARRIVAL_MS = 2 * 3600_000;
 const DELETE_AFTER_ARRIVAL_MS = 2 * 86400_000;
@@ -398,6 +416,8 @@ export function createJourneyService(opts: JourneyServiceOptions) {
   const cache = opts.cache === undefined ? defaultCache() : opts.cache;
   const store = opts.store;
   const key = (path: string) => new Request(`https://cache.internal/reisebegleitung/${path}`);
+  /** ohne Cache (Tests, lokal): Verkehrslage je Reise und 5-min-Fenster */
+  const memoryTraffic = new Map<string, { bucket: number; value: CarTraffic | null }>();
   // ohne Cache-API (z. B. Tests): Suchergebnisse im Speicher
   const memory = new Map<string, Journey[]>();
   const vapidJwk = parseVapidJwk(opts.push?.privateJwk);
@@ -595,7 +615,106 @@ export function createJourneyService(opts: JourneyServiceOptions) {
     if (t < Date.parse(r.departAt) - 3 * 3600_000 || t > Date.parse(r.arriveAt) + 3600_000) return r;
     const pos = await opts.carPosition({ owner: r.owner, scope: r.scope }).catch(() => null);
     if (!pos) return r;
-    return { ...r, journey: { ...r.journey, car: { ...(r.journey.car ?? { pauses: [] }), pos } } };
+    let mit: TripRecord = { ...r, journey: { ...r.journey, car: { ...(r.journey.car ?? { pauses: [] }), pos } } };
+    const traffic = await trafficFor(mit, t).catch(() => null);
+    if (traffic) mit = { ...mit, journey: { ...mit.journey, car: { ...mit.journey.car!, traffic } } };
+    return autoPause(mit, t).catch(() => mit);
+  }
+
+  /** Verkehrslage (TomTom) für eine Autoreise in Fahrt mit echter Position; je Reise 5 min im Cache */
+  async function trafficFor(r: TripRecord, t: number): Promise<CarTraffic | null> {
+    const tt = opts.traffic;
+    if (!tt?.tomtomKey) return null;
+    const p = carProgress(r.journey, t);
+    if (p.phase !== 'riding' || !p.liveAt) return null;
+    const to = r.journey.legs[0].to.stop;
+    const fix = r.journey.car!.pos!;
+    if (typeof to.lat !== 'number' || typeof to.lon !== 'number') return null;
+    const bucket = Math.floor(t / 300_000);
+    const k = key(`traffic/${r.id}/${bucket}`);
+    const hit = cache ? await cache.match(k) : undefined;
+    if (hit) return (await hit.json()) as CarTraffic | null;
+    if (!cache && memoryTraffic.get(r.id)?.bucket === bucket) return memoryTraffic.get(r.id)!.value;
+    let value: CarTraffic | null = null;
+    try {
+      const res = await (opts.fetch ?? fetch)(tomtomRouteUrl(fix, { lat: to.lat, lon: to.lon }, tt.tomtomKey, tt.baseUrl), { headers: { 'User-Agent': opts.userAgent, Accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
+      if (res.ok) value = trafficFromTomtom(await res.json(), t);
+    } catch {
+      value = null;
+    }
+    if (cache) await cache.put(k, new Response(JSON.stringify(value), { headers: { 'Cache-Control': 'max-age=300' } }));
+    else memoryTraffic.set(r.id, { bucket, value });
+    return value;
+  }
+
+  /** Automatische Pause (ab 0.24.0): an Rastanlage/Tankstelle beginnen, beim Weiterfahren beenden; gespeichert ohne Position */
+  async function autoPause(r: TripRecord, t: number): Promise<TripRecord> {
+    let next = endAutoPause(r.journey, t);
+    if (!next && pauseCandidate(r.journey, t)) {
+      const pos = r.journey.car!.pos!;
+      const place = (await autobahnPlaces(r.journey.legs[0].roads ?? [], pos.lat, pos.lon))[0] ?? (await pausePlaces(pos.lat, pos.lon))[0];
+      if (place) next = startAutoPause(r.journey, place, t);
+    }
+    if (!next) return r;
+    const { pos: _pos, traffic: _traffic, ...car } = next.car!;
+    const saved: Journey = { ...next, car };
+    const arriveAt = next.legs[0].to.arrival ?? r.arriveAt;
+    await store.updateLive(r.id, saved, arriveAt, r.refreshedAt ?? new Date(t).toISOString());
+    return { ...r, journey: next, arriveAt };
+  }
+
+  /**
+   * Rast- und Parkplätze an den Autobahnen der Route (Autobahn GmbH, frei ohne Schlüssel); Liste je Autobahn 1 Tag im Cache.
+   * Höchstens 8 Autobahnen je Halt, parallel.
+   */
+  async function autobahnPlaces(roads: string[], lat: number, lon: number): Promise<PausePlace[]> {
+    const lists = await Promise.all(
+      roads
+        .filter((x) => /^A\d{1,3}$/.test(x))
+        .slice(0, 8)
+        .map(async (road) => {
+          const k = key(`autobahn-parking/${road}`);
+          const hit = cache ? await cache.match(k) : undefined;
+          let raw: unknown = hit ? await hit.json() : null;
+          if (!hit) {
+            try {
+              const res = await (opts.fetch ?? fetch)(`${AUTOBAHN_API}/${road}/services/parking_lorry`, { headers: { 'User-Agent': opts.userAgent, Accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
+              if (!res.ok) throw new Error(`autobahn ${res.status}`);
+              raw = await res.json();
+              if (cache) await cache.put(k, new Response(JSON.stringify(raw), { headers: { 'Cache-Control': 'max-age=86400' } }));
+            } catch {
+              return [];
+            }
+          }
+          return pausePlacesFromAutobahn(raw, { lat, lon });
+        }),
+    );
+    return lists.flat().sort((a, b) => Math.hypot(a.lat - lat, a.lon - lon) - Math.hypot(b.lat - lat, b.lon - lon));
+  }
+
+  /** Rastanlagen/Rastplätze/Tankstellen am Halt (OpenStreetMap); 30 Tage im Cache, nach Fehler 5 min Ruhe */
+  async function pausePlaces(lat: number, lon: number): Promise<PausePlace[]> {
+    const k = key(`pause-places/${lat.toFixed(3)},${lon.toFixed(3)}`);
+    const hit = cache ? await cache.match(k) : undefined;
+    if (hit) return ((await hit.json()) as PausePlace[] | null) ?? [];
+    const put = async (v: PausePlace[] | null, ttl: number) => {
+      if (cache) await cache.put(k, new Response(JSON.stringify(v), { headers: { 'Cache-Control': `max-age=${ttl}` } }));
+    };
+    try {
+      const res = await (opts.fetch ?? fetch)(opts.overpassUrl ?? OVERPASS_URL, {
+        method: 'POST',
+        headers: { 'User-Agent': opts.userAgent, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body: new URLSearchParams({ data: pausePlacesQuery(lat, lon) }).toString(),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) throw new Error(`overpass ${res.status}`);
+      const places = pausePlacesFromOverpass(await res.json(), { lat, lon });
+      await put(places, 30 * 86400);
+      return places;
+    } catch {
+      await put(null, 300);
+      return [];
+    }
   }
 
   async function sharedLive(r: TripRecord, t: number): Promise<{ trip: SharedTripView; expiresAt: string } | null> {

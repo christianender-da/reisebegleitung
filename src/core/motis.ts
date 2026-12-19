@@ -42,6 +42,8 @@ export interface MotisLeg {
   intermediateStops?: MotisPlace[];
   distance?: number;
   legGeometry?: { points: string; precision?: number; length?: number };
+  /** Auto: Abbiegeschritte mit Straßennamen (z. B. „A 5“) */
+  steps?: { streetName?: string }[];
 }
 
 export interface MotisItinerary {
@@ -189,7 +191,22 @@ export function motisCarJourney(it: MotisItinerary, from: { name: string; lat: n
   };
   if (shape) leg.shape = shape;
   if (l.distance) leg.distanceM = Math.round(l.distance);
+  const roads = autobahnen(l.steps);
+  if (roads.length) leg.roads = roads;
   return { legs: [leg], car: { pauses: [] } };
+}
+
+/** befahrene Autobahnen in Reihenfolge, Schreibweise der Autobahn-API („A 5“ → „A5“) */
+function autobahnen(steps: MotisLeg['steps']): string[] {
+  const out: string[] = [];
+  for (const st of steps ?? []) {
+    for (const part of (st.streetName ?? '').split(/[;,/]/)) {
+      const m = part.trim().match(/^A\s?(\d{1,3})$/);
+      const road = m ? `A${m[1]}` : null;
+      if (road && !out.includes(road)) out.push(road);
+    }
+  }
+  return out.slice(0, 12);
 }
 
 /** Treffer der Ortssuche (Adresse, Ort, Halt) mit Koordinaten; id = „lat,lon“ */

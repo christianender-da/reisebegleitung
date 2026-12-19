@@ -171,7 +171,7 @@ export type Szene =
   /** faehrt: zwischen tatsächlicher Abfahrt und Ankunft und nicht gerade an einem Zwischenhalt  */
   | { art: 'fahrt'; fz: Fahrzeug; halt?: string; gruppe: string | null; faehrt: boolean }
   /** Autoreise; zeit = Abfahrt (vorher), Ankunft (unterwegs/danach) bzw. Pausenbeginn; dach nur für die eigene Figur */
-  | { art: 'auto'; zustand: AutoZustand; zeit: string; min?: number; km?: number; dach?: Dach };
+  | { art: 'auto'; zustand: AutoZustand; zeit: string; min?: number; km?: number; dach?: Dach; halt?: string };
 
 export type AutoZustand = 'schlaeft' | 'beladen' | 'fahrt' | 'stau' | 'pause' | 'entladen';
 export type Dach = 'offen' | 'zu';
@@ -195,8 +195,8 @@ function autoSzene(j: Journey, now: number): Szene {
     // vor einer Autoreise schläft das Auto statt des Depots – egal wie weit die Abfahrt weg ist (Wunsch Christian 2026-12-17)
     return { art: 'auto', zustand: min > AUTO_BELADEN_MIN ? 'schlaeft' : 'beladen', zeit: p.departAt, min: bis(p.departAt), dach };
   }
-  if (p.phase === 'paused') return { art: 'auto', zustand: 'pause', zeit: p.pausedSince!, km, dach };
-  if (p.phase === 'riding') return { art: 'auto', zustand: 'fahrt', zeit: p.arriveAt, min: bis(p.arriveAt), km, dach };
+  if (p.phase === 'paused') return { art: 'auto', zustand: 'pause', zeit: p.pausedSince!, km, dach, halt: p.pausePlace };
+  if (p.phase === 'riding') return { art: 'auto', zustand: p.traffic?.inJam ? 'stau' : 'fahrt', zeit: p.arriveAt, min: bis(p.arriveAt), km, dach };
   if (now < ms(p.arriveAt) + AUTO_ENTLADEN_MIN * 60_000) return { art: 'auto', zustand: 'entladen', zeit: p.arriveAt, dach };
   // danach schläft das Auto (statt Depot), solange die Reise in der Liste steht (Wunsch Christian 2026-12-18)
   return { art: 'auto', zustand: 'schlaeft', zeit: '' };
@@ -510,7 +510,9 @@ export function TravelScene({ data, scope, demo, lang = 'de', figurFuer, saison:
             : z === 'stau'
               ? t('rsCarJam', { time: fmtTime(szene.zeit) })
               : z === 'pause'
-                ? t('rsCarPause', { time: fmtTime(szene.zeit) })
+                ? szene.halt
+                  ? t('rsCarPauseAt', { time: fmtTime(szene.zeit), place: szene.halt })
+                  : t('rsCarPause', { time: fmtTime(szene.zeit) })
                 : t('rsCarUnload');
     return mitText(
       <div class={`rs-stage rs-auto${z === 'stau' ? ' rs-steht' : ''}`} role="img" aria-label={text}>
