@@ -2303,8 +2303,68 @@
   cursor: pointer;
 }
 
-.rs-unter-pos {
+.rs-unter-pos,
+.rs-demo-k {
   font-variant-numeric: tabular-nums;
+}
+
+/* Demomodus ab 0.25.0: Gruppe wählen, Position in der Gruppe, Sommer/Winter, eigene Figur/Alex */
+.rs-demo-opt {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.rs-demo-opt select {
+  min-height: 30px;
+  max-width: 11em;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.18);
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+}
+
+.rs-demo-opt select option {
+  color: #111;
+}
+
+.rs-demo .rs-demo-k {
+  min-width: 3.2em;
+  padding: 0 4px;
+  text-align: center;
+}
+
+/* schmal: eigene Zeile unter dem Kopf, im Lila der Demo-Leiste */
+.rs-unter-demo {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 6px;
+}
+
+.rs-unter-demo .rs-demo-opt {
+  padding: 2px;
+  border-radius: 10px;
+  background: rgba(124, 58, 237, 0.88);
+  color: #fff;
+  font-size: 0.85rem;
+}
+
+.rs-unter-demo .rs-demo-opt button {
+  min-height: 30px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+}
+
+.rs-unter-demo .rs-demo-k {
+  min-width: 3.2em;
+  text-align: center;
 }
 
 /* Format wie auf dem iPad (5:6, Entscheidung Christian 2026-12-17) in voller Breite, nicht mitwandernd */
