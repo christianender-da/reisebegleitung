@@ -1,5 +1,6 @@
 # Prüfung für Pull Requests (eingerichtet 2026-12-11): Typecheck, Tests, App-Build – ohne Zugang zu Cloudflare.
-# Dependabot-PRs mit reinen Patch-Updates werden nach grüner Prüfung automatisch gemergt.
+# Dependabot-PRs mit reinen Patch-Updates werden nach grüner Prüfung automatisch gemergt – als Merge-Commit,
+# weil das Ruleset „protect main“ nur „merge“ erlaubt (Squash scheiterte bei PR #59, 2026-12-21).
 name: PR-Prüfung
 
 on:
@@ -35,7 +36,7 @@ jobs:
         uses: dependabot/fetch-metadata@v3
       - name: Patch-Update mergen
         if: steps.meta.outputs.update-type == 'version-update:semver-patch'
-        run: gh pr merge "$PR" --squash --delete-branch
+        run: gh pr merge "$PR" --merge --delete-branch
         env:
           PR: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
