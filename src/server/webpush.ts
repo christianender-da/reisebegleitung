@@ -122,6 +122,13 @@ export async function encryptPayload(
 
 export type PushResult = 'ok' | 'gone' | 'failed';
 
+/** Topic-Header, den alle Push-Dienste annehmen (ab 0.25.2): [A-Za-z0-9]{1,32} unverändert, sonst Hex-Hash */
+export async function pushTopic(topic: string): Promise<string> {
+  if (/^[A-Za-z0-9]{1,32}$/.test(topic)) return topic;
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(topic)));
+  return [...d.slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 /** Benachrichtigung senden. „gone“: Abo existiert nicht mehr (löschen). */
 export async function sendPush(
   sub: PushSubscriptionJSON,
@@ -137,8 +144,10 @@ export async function sendPush(
     TTL: String(opts.ttl ?? 3600),
     Urgency: opts.urgency ?? 'high',
   };
-  // Topic ersetzt eine noch nicht zugestellte Nachricht mit gleichem Thema (max. 32 Zeichen, base64url)
-  if (opts.topic) headers.Topic = opts.topic.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+  // Topic ersetzt eine noch nicht zugestellte Nachricht mit gleichem Thema. Apple lehnt Themen mit „-“ (z. B. „trip-…“,
+  // „waste-…-2026-12-23“) mit 400 BadWebPushTopic ab (Test 2026-12-23) – nur Buchstaben/Ziffern bis 32 Zeichen bleiben, alles
+  // andere wird zu 16 Hex-Zeichen des SHA-256 (gleiches Thema ⇒ gleicher Wert).
+  if (opts.topic) headers.Topic = await pushTopic(opts.topic);
   try {
     const res = await (opts.fetch ?? fetch)(sub.endpoint, { method: 'POST', headers, body, signal: AbortSignal.timeout(8000) });
     if (res.status === 404 || res.status === 410) return 'gone';
