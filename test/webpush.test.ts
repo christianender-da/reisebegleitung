@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify } from 'node:crypto';
 import { test } from 'node:test';
-import { b64urlDecode, b64urlEncode, encryptPayload, parseVapidJwk, sendPush, validSubscription, vapidAuthorization, vapidPublicKey } from '../src/server/webpush.ts';
+import { b64urlDecode, b64urlEncode, encryptPayload, parseVapidJwk, pushTopic, sendPush, validSubscription, vapidAuthorization, vapidPublicKey } from '../src/server/webpush.ts';
 
 function browserKeys() {
   const ecdh = createECDH('prime256v1');
@@ -88,7 +88,9 @@ test('Senden: Header, „gone“ bei 410', async () => {
   assert.equal(await sendPush(sub, { title: 'x' }, { privateJwk: jwk, subject: 'mailto:a@b.de' }, { fetch: fake, topic: 'trip-abc.def' }), 'ok');
   const h = seen!.init.headers as Record<string, string>;
   assert.equal(h['Content-Encoding'], 'aes128gcm');
-  assert.equal(h.Topic, 'trip-abcdef');
+  assert.match(h.Topic, /^[0-9a-f]{16}$/, 'Apple: kein „-“ im Topic (BadWebPushTopic)');
+  assert.equal(h.Topic, await pushTopic('trip-abc.def'));
+  assert.equal(await pushTopic('trip7Hx'), 'trip7Hx');
   assert.equal(decrypt(seen!.init.body as Uint8Array, ecdh, auth), '{"title":"x"}');
   const gone = (async () => new Response(null, { status: 410 })) as unknown as typeof fetch;
   assert.equal(await sendPush(sub, {}, { privateJwk: jwk, subject: 'mailto:a@b.de' }, { fetch: gone }), 'gone');
