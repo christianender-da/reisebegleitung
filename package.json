@@ -44,7 +44,7 @@
     }
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261216.1",
+    "@cloudflare/workers-types": "^5.20261223.1",
     "@preact/preset-vite": "^2.10.6",
     "@simplewebauthn/browser": "^14.2.0",
     "@simplewebauthn/server": "^14.2.1",
@@ -52,7 +52,7 @@
     "preact": "^11.3.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
-    "wrangler": "^4.176.0"
+    "wrangler": "^4.177.0"
   },
   "overrides": {
     "css-what": "^8.1.0",
