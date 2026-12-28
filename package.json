@@ -48,10 +48,10 @@
     "@preact/preset-vite": "^2.10.6",
     "@simplewebauthn/browser": "^14.2.0",
     "@simplewebauthn/server": "^14.2.1",
-    "hono": "^5.0.3",
+    "hono": "^5.0.5",
     "preact": "^11.3.0",
     "typescript": "^7.1.2",
-    "vite": "^8.4.4",
+    "vite": "^8.4.6",
     "wrangler": "^4.176.0"
   },
   "overrides": {
